@@ -1,4 +1,4 @@
-const CACHE = 'habit-tracker-v8';
+const CACHE = 'habit-tracker-v10';
 const ASSETS = ['./','./index.html','./styles.css','./app.js','./manifest.json','./icon.svg','./icon-180.png'];
 
 self.addEventListener('install',(e)=>{

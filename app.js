@@ -4,7 +4,9 @@
 const META_KEY = 'ht:meta:v1';
 const DATA_PREFIX = 'ht:d:';
 const NOTE_PREFIX = 'ht:n:';
-const APP_VERSION = 3;
+const AUTOBACKUP_KEY = 'ht:autobackup';
+const AUTOBACKUP_TIME = 'ht:autobackup_time';
+const APP_VERSION = 4;
 const COLORS = ['#FF3B30','#FF9500','#FFCC00','#34C759','#00C7BE','#007AFF','#5856D6','#AF52DE','#FF2D55','#8E8E93'];
 const TYPE_LABELS = {
   daily:'Daily', weekdays:'Mon–Fri', weekend:'Weekends',
@@ -12,7 +14,6 @@ const TYPE_LABELS = {
   custom_week:'Custom (N/week)', specific_days:'Specific Days'
 };
 const TYPES = Object.keys(TYPE_LABELS);
-const QUOTA_RATE = { weekly:1, biweekly:2, triweekly:3 };
 const HABIT_EMOJIS = [
   '💪','🏋️','🏃','🚴','🏊','🤸','🧘','🚶',
   '💧','🥗','🍎','💊','🦷','😴','🛌','☕',
@@ -22,7 +23,7 @@ const HABIT_EMOJIS = [
   '💰','📈','🙏','☀️','🌙','❤️',
   '🔥','⭐','✨','🎓','🏆','🌍'
 ];
-const QUOTES = [ /* ...same as before... */ 
+const QUOTES = [ 
   "Small daily improvements are the key to staggering long-term results.",
   "We are what we repeatedly do. Excellence, then, is not an act, but a habit.",
   "You do not rise to the level of your goals. You fall to the level of your systems.",
@@ -82,7 +83,7 @@ function loadMeta(){
     if(!parsed || !Array.isArray(parsed.habits)) return;
     if(typeof parsed.userName !== 'string') parsed.userName = '';
     if(!['system','light','dark'].includes(parsed.theme)) parsed.theme = 'system';
-    if(![0,1].includes(parsed.weekStart)) parsed.weekStart = 1; // Default Monday
+    if(![0,1].includes(parsed.weekStart)) parsed.weekStart = 1; 
     parsed.habits = parsed.habits.map(migrateHabit).filter(Boolean);
     state = { 
       version: APP_VERSION, 
@@ -190,7 +191,7 @@ function formatDateLong(){
 
 /* ---------- schedule ---------- */
 function isScheduledOn(h,date){
-  const hDate = new Date(h.startDate + 'T00:00:00'); // local midnight
+  const hDate = new Date(h.startDate + 'T00:00:00'); 
   if (date < hDate || h.paused) return false;
 
   const wd = date.getDay();
@@ -204,7 +205,6 @@ function expectedForMonth(h,y,m,today){
   const isCurrent = today && today.getFullYear()===y && today.getMonth()===m;
   const elapsed = isCurrent ? today.getDate() : dim;
   
-  // Start date clamp
   const hDate = new Date(h.startDate + 'T00:00:00');
   if (h.paused || (new Date(y,m,dim) < hDate)) return 0;
 
@@ -217,9 +217,8 @@ function expectedForMonth(h,y,m,today){
 
   if (['daily','weekdays','weekend','specific_days'].includes(h.type)) return count;
   
-  // Quota types
   let weeks = Math.floor(elapsed/7);
-  if(weeks === 0 && hDate.getMonth() === m) weeks = 1; // partial week
+  if(weeks === 0 && hDate.getMonth() === m) weeks = 1; 
   
   switch(h.type){
     case 'weekly':    return Math.max(1, weeks);
@@ -309,7 +308,6 @@ function computeStreaks(h,today){
     return { current, best };
   }
 
-  // Quota types
   const weekStart = getWeekStart(today);
   let current = 0;
   const curTarget = expectedForWeek(h, weekStart);
@@ -400,6 +398,23 @@ function onKeyActivate(handler){
   return (e) => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); handler(e); } };
 }
 
+/* ---------- Auto Backup ---------- */
+function autoBackup() {
+  try {
+    const data = { meta: state, data: {}, notes: {} };
+    for(const k of Object.keys(localStorage)){
+      if(k.startsWith(DATA_PREFIX)) data.data[k] = localStorage.getItem(k);
+      if(k.startsWith(NOTE_PREFIX)) data.notes[k] = localStorage.getItem(k);
+    }
+    localStorage.setItem(AUTOBACKUP_KEY, JSON.stringify(data));
+    localStorage.setItem(AUTOBACKUP_TIME, Date.now().toString());
+  } catch(e) { console.warn('Auto-backup failed', e); }
+}
+function checkAutoBackup() {
+  const last = parseInt(localStorage.getItem(AUTOBACKUP_TIME) || '0', 10);
+  if (Date.now() - last > 86400000) autoBackup();
+}
+
 /* ---------- views ---------- */
 function render(){
   _monthCache = new Map();
@@ -421,6 +436,18 @@ function renderToday(view){
   const y=today.getFullYear(), m=today.getMonth();
   const active = state.habits.filter(h=>!h.archived).sort((a,b)=>a.order-b.order);
   const archived = state.habits.filter(h=>h.archived).sort((a,b)=>a.order-b.order);
+
+  // Backup Overdue Banner (Option B)
+  const now = Date.now();
+  const daysSinceBackup = state.lastBackupAt ? Math.floor((now - state.lastBackupAt) / 86400000) : 999;
+  if (daysSinceBackup >= 7 && active.length > 0) {
+    const banner = el('div', {class: 'backup-banner', role: 'button', tabindex: '0'});
+    banner.innerHTML = `<span>⚠️ Backup overdue</span><span>Tap to export</span>`;
+    const doExport = (e) => { e.preventDefault(); exportData(); };
+    banner.addEventListener('click', doExport);
+    banner.addEventListener('keydown', onKeyActivate(doExport));
+    view.appendChild(banner);
+  }
 
   if(!active.length && !archived.length){
     view.appendChild(renderHero(0,0,true));
@@ -478,13 +505,17 @@ function renderHero(doneCount, totalCount, isEmpty){
 
 function renderWeekRing(active,today){
   const weekStart = getWeekStart(today);
-  let done=0, target=0;
+  let onTrack = 0, total = 0;
+  
   for(const h of active){
-    target += expectedForWeek(h,weekStart);
-    done   += countDoneInRange(h,weekStart,today);
+    const target = expectedForWeek(h, weekStart);
+    if (target === 0) continue; // Skip paused or off-week habits
+    total++;
+    if (countDoneInRange(h, weekStart, today) >= target) onTrack++;
   }
-  const pct = target>0 ? Math.min(1, done/target) : 0;
-  const pctDisplay = Math.round(pct*100);
+
+  const pct = total > 0 ? onTrack / total : 0;
+  const pctDisplay = Math.round(pct * 100);
   const r = 42, circ = 2*Math.PI*r, offset = circ*(1-pct);
 
   const card = el('div',{class:'ring-card'});
@@ -503,12 +534,20 @@ function renderWeekRing(active,today){
 
   const text = el('div',{class:'ring-text'});
   text.appendChild(el('div',{class:'ring-title'},'This Week'));
-  text.appendChild(el('div',{class:'ring-detail'},`${done} of ${target} completed`));
+
+  if (total === 0) {
+    text.appendChild(el('div',{class:'ring-detail'},'Rest week — no targets'));
+  } else {
+    text.appendChild(el('div',{class:'ring-detail'},`${onTrack} of ${total} completed`));
+  }
+
   const wd = today.getDay();
-  const daysLeft = wd===0 ? 0 : 7-wd;
-  if(daysLeft>0 && pct<1){
+  const weekEndDay = (state.weekStart + 6) % 7;
+  const daysLeft = (weekEndDay - wd + 7) % 7;
+  
+  if (daysLeft > 0 && total > 0 && onTrack < total) {
     text.appendChild(el('div',{class:'ring-detail',style:'margin-top:4px'},`${daysLeft} day${daysLeft!==1?'s':''} left`));
-  } else if(pct>=1 && target>0){
+  } else if (total > 0 && onTrack >= total) {
     text.appendChild(el('div',{class:'ring-detail',style:'margin-top:4px;color:var(--green);font-weight:600'},'Perfect week 🎉'));
   }
   card.appendChild(text);
@@ -707,6 +746,7 @@ function renderSettings(view){
     
   g1.appendChild(actionRow('Export data', backupSub, exportData));
   g1.appendChild(actionRow('Import data','Restore from JSON',importData));
+  g1.appendChild(actionRow('Restore Auto-Backup', 'Revert to last daily snapshot', restoreAutoBackup));
   view.appendChild(g1);
 
   view.appendChild(el('div',{class:'section-header'},'Home Screen'));
@@ -723,13 +763,6 @@ function renderSettings(view){
     } else showToast('Not supported on this browser');
   }));
   view.appendChild(g3);
-
-  view.appendChild(el('div',{class:'section-header'},'Cloud Sync (Coming Soon)'));
-  const g4 = el('div',{class:'grouped'});
-  g4.appendChild(actionRow('Encrypted Sync', 'Optional WebDAV / File sync', () => {
-    alert("Encrypted sync requires giving up the 'no server' guarantee. This will be added in a future update as an opt-in feature.");
-  }));
-  view.appendChild(g4);
 
   view.appendChild(el('div',{class:'habit-meta',style:'text-align:center;padding:28px 20px 8px'},`Version ${APP_VERSION} · Data stays on this device`));
 }
@@ -759,10 +792,7 @@ function openWeekStartPicker(){
   header.appendChild(cancel); header.appendChild(title); header.appendChild(done);
   c.appendChild(header);
 
-  const opts = [
-    {value:1, label:'Monday'},
-    {value:0, label:'Sunday'}
-  ];
+  const opts = [ {value:1, label:'Monday'}, {value:0, label:'Sunday'} ];
   const g = el('div',{class:'grouped',style:'margin:0'});
   for(const o of opts){
     const row = el('div',{class:'grouped-row',role:'button',tabindex:'0'});
@@ -990,7 +1020,6 @@ function openHabitForm(habit){
 
   const daysWrap = el('div',{style:'display:none; margin-top:10px; display:flex; gap:6px; flex-wrap:wrap'});
   const dayNames = ['S','M','T','W','T','F','S'];
-  const dayBtns = [];
   for(let i=0;i<7;i++){
     const b = el('button',{type:'button', class:'icon-option'+(draft.specificDays.includes(i)?' sel':''), style:'width:40px;height:40px;font-size:14px'}, dayNames[i]);
     b.addEventListener('click', () => {
@@ -998,7 +1027,7 @@ function openHabitForm(habit){
       else draft.specificDays.push(i);
       b.classList.toggle('sel');
     });
-    dayBtns.push(b); daysWrap.appendChild(b);
+    daysWrap.appendChild(b);
   }
   c.appendChild(daysWrap);
 
@@ -1132,7 +1161,7 @@ function toggleDay(habitId,date){
   if(calState.habitId===habitId) renderCalendar();
 }
 
-/* ---------- import / export ---------- */
+/* ---------- import / export / restore ---------- */
 async function exportData(){
   const data = { app:'habit-tracker', version:APP_VERSION, exportedAt:new Date().toISOString(), meta:state, data:{}, notes:{} };
   for(const k of Object.keys(localStorage)){
@@ -1147,7 +1176,7 @@ async function exportData(){
     try {
       await navigator.share({ files: [file], title: 'Habit Tracker Backup' });
       state.lastBackupAt = Date.now(); saveMeta(); render();
-    } catch(e) { console.log('Share failed', e); }
+    } catch(e) { console.log('Share failed or cancelled', e); }
   } else {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1202,6 +1231,18 @@ function sanitizeImport(parsed){
   }
   return { meta: { version: APP_VERSION, habits, userName, theme, weekStart, lastBackupAt: null }, data, notes };
 }
+function applyImport(clean) {
+  for(const k of Object.keys(localStorage)){
+    if(k===META_KEY || k.startsWith(DATA_PREFIX) || k.startsWith(NOTE_PREFIX)) localStorage.removeItem(k);
+  }
+  state = clean.meta; 
+  state.lastBackupAt = null; // Reset to prompt a new manual backup
+  saveMeta();
+  for(const [k,v] of Object.entries(clean.data)) localStorage.setItem(k,v);
+  for(const [k,v] of Object.entries(clean.notes)) localStorage.setItem(k,v);
+  applyTheme(state.theme);
+  render(); showToast('Restore complete ✓');
+}
 function importData(){
   const input = document.createElement('input');
   input.type='file'; input.accept='application/json,.json';
@@ -1214,19 +1255,24 @@ function importData(){
         const clean = sanitizeImport(parsed);
         if(!clean) throw new Error('Invalid file format');
         if(!confirm('Replace all current data with the imported file?')) return;
-        for(const k of Object.keys(localStorage)){
-          if(k===META_KEY || k.startsWith(DATA_PREFIX) || k.startsWith(NOTE_PREFIX)) localStorage.removeItem(k);
-        }
-        state = clean.meta; saveMeta();
-        for(const [k,v] of Object.entries(clean.data)) localStorage.setItem(k,v);
-        for(const [k,v] of Object.entries(clean.notes)) localStorage.setItem(k,v);
-        applyTheme(state.theme);
-        render(); showToast('Import complete ✓');
+        applyImport(clean);
       }catch(e){ alert('Import failed: '+e.message); }
     };
     reader.readAsText(file);
   });
   input.click();
+}
+function restoreAutoBackup() {
+  const raw = localStorage.getItem(AUTOBACKUP_KEY);
+  if (!raw) { showToast('No auto-backup found'); return; }
+  if (!confirm('Restore from the auto-backup? This will overwrite your current data.')) return;
+  try {
+    const parsed = JSON.parse(raw);
+    const clean = sanitizeImport(parsed);
+    if(!clean) throw new Error('Corrupt auto-backup');
+    applyImport(clean);
+    showToast('Auto-backup restored ✓');
+  } catch(e) { alert('Restore failed: ' + e.message); }
 }
 
 function downloadIcon(){
@@ -1256,15 +1302,19 @@ function downloadIcon(){
 function checkDayRollover(){
   if(document.visibilityState !== 'visible') return;
   const t = todayDate();
-  if(dayKey(t) !== _lastDayKey){ render(); }
+  if(dayKey(t) !== _lastDayKey){ 
+    _lastDayKey = dayKey(t);
+    autoBackup(); // Snapshot on day change
+    render(); 
+  }
 }
 
 function init(){
   console.log(`Habit Tracker v${APP_VERSION} loaded`);
   loadMeta();
   applyTheme(state.theme || 'system');
+  checkAutoBackup(); // Snapshot on init if >24h since last
 
-  // Handle Manifest shortcut
   const params = new URLSearchParams(window.location.search);
   if (params.get('action') === 'add') {
     setTimeout(() => openHabitForm(null), 300);
@@ -1291,7 +1341,6 @@ function init(){
 
   render();
 
-  // PWA Update Banner Logic
   if('serviceWorker' in navigator){
     navigator.serviceWorker.register('./sw.js').then(reg => {
       reg.addEventListener('updatefound', () => {
