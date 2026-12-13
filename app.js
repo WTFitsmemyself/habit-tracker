@@ -990,4 +990,97 @@ function exportData(){
   for(const k of Object.keys(localStorage)){
     if(k.startsWith(DATA_PREFIX)) data.data[k] = localStorage.getItem(k);
   }
-  const blob = new
+  const blob = new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href=url; a.download=`habit-tracker-${new Date().toISOString().slice(0,10)}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(url);
+  showToast('Backup downloaded ✓');
+}
+
+function importData(){
+  const input = document.createElement('input');
+  input.type='file'; input.accept='application/json,.json';
+  input.addEventListener('change',()=>{
+    const file = input.files[0]; if(!file) return;
+    const reader = new FileReader();
+    reader.onload = ()=>{
+      try{
+        const parsed = JSON.parse(reader.result);
+        if(!parsed || !parsed.meta || !Array.isArray(parsed.meta.habits)) throw new Error('Invalid file');
+        if(!confirm('Replace all current data with the imported file?')) return;
+        for(const k of Object.keys(localStorage)){
+          if(k===META_KEY || k.startsWith(DATA_PREFIX)) localStorage.removeItem(k);
+        }
+        state = parsed.meta;
+        if(typeof state.userName!=='string') state.userName='';
+        if(!['system','light','dark'].includes(state.theme)) state.theme='system';
+        saveMeta();
+        for(const [k,v] of Object.entries(parsed.data||{})) localStorage.setItem(k,v);
+        applyTheme(state.theme);
+        render(); showToast('Import complete ✓');
+      }catch(e){ alert('Import failed: '+e.message); }
+    };
+    reader.readAsText(file);
+  });
+  input.click();
+}
+
+function downloadIcon(){
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" viewBox="0 0 180 180">
+    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#4F8CFF"/>
+      <stop offset="55%" stop-color="#A855F7"/>
+      <stop offset="100%" stop-color="#EC4899"/>
+    </linearGradient></defs>
+    <rect width="180" height="180" rx="40" fill="url(#g)"/>
+    <path d="M48 94 L78 124 L134 60" fill="none" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>`;
+  const url = URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));
+  const img = new Image();
+  img.onload = ()=>{
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 180;
+    canvas.getContext('2d').drawImage(img,0,0,180,180);
+    canvas.toBlob(b=>{
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(b);
+      a.download = 'icon-180.png';
+      document.body.appendChild(a); a.click(); a.remove();
+    },'image/png');
+    URL.revokeObjectURL(url);
+    showToast('Icon downloaded — upload to repo root');
+  };
+  img.onerror = ()=>{ URL.revokeObjectURL(url); alert('Could not generate icon.'); };
+  img.src = url;
+}
+
+/* ---------- init ---------- */
+function init(){
+  loadMeta();
+  applyTheme(state.theme || 'system');
+
+  try{
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = ()=>{ if((state.theme||'system')==='system') applyTheme('system'); };
+    if(mq.addEventListener) mq.addEventListener('change', onChange);
+    else if(mq.addListener) mq.addListener(onChange);
+  }catch(e){}
+
+  document.querySelectorAll('#tabs .tab').forEach(t=>{
+    t.addEventListener('click',()=>{ currentView = t.dataset.view; render(); });
+  });
+  document.getElementById('btnAdd').addEventListener('click',()=>openHabitForm(null));
+  document.querySelector('#modal .modal-backdrop').addEventListener('click',hideModal);
+
+  if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{});
+
+  render();
+
+  if('serviceWorker' in navigator){
+    navigator.serviceWorker.register('./sw.js').catch(err=>console.warn('SW failed',err));
+  }
+}
+document.addEventListener('DOMContentLoaded',init);
+})();
