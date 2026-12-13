@@ -1,5 +1,5 @@
-const CACHE = 'habit-tracker-v6';
-const ASSETS = ['./','./index.html','./styles.css','./app.js','./manifest.json','./icon.svg'];
+const CACHE = 'habit-tracker-v7';
+const ASSETS = ['./','./index.html','./styles.css','./app.js','./manifest.json','./icon.svg','./icon-180.png'];
 
 self.addEventListener('install',(e)=>{
   e.waitUntil(
