@@ -56,13 +56,26 @@ Files:
 | `manifest.json` | PWA metadata |
 | `sw.js` | Offline service worker |
 | `icon.svg` | App icon |
+| `icon-180.png` | iOS and manifest app icon |
+
+---
+
+## 🧑‍💻 Run locally
+
+This app has no build step or package dependencies. From the repository root, serve the files over HTTP:
+
+```sh
+python3 -m http.server 4173
+```
+
+Open `http://localhost:4173`. A local HTTP server is recommended because service workers require HTTP (not `file://`) and PWA installs require a secure context.
 
 ---
 
 ## 🚀 Deploy your own copy
 
 1. **Fork** or create a new public repo.
-2. Upload all six files to the repo root.
+2. Upload all seven files listed above to the repo root.
 3. Go to **Settings → Pages → Source: Deploy from a branch → Branch: `main` / root → Save**.
 4. Wait ~1 minute. Your site will be live at `https://<username>.github.io/<repo>/`.
 
