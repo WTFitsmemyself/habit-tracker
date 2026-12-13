@@ -3,14 +3,14 @@
 
 const META_KEY = 'ht:meta:v1';
 const DATA_PREFIX = 'ht:d:';
-const APP_VERSION = 1;
+const APP_VERSION = 2;
 const COLORS = ['#FF3B30','#FF9500','#FFCC00','#34C759','#00C7BE','#007AFF','#5856D6','#AF52DE','#FF2D55','#8E8E93'];
 const TYPE_LABELS = {
   daily:'Daily', weekdays:'Mon–Fri', weekend:'Weekends',
   weekly:'1×/week', biweekly:'2×/week', triweekly:'3×/week', fortnightly:'Once/2 weeks'
 };
 const TYPES = Object.keys(TYPE_LABELS);
-
+const QUOTA_RATE = { weekly:1, biweekly:2, triweekly:3 };
 const HABIT_EMOJIS = [
   '💪','🏋️','🏃','🚴','🏊','🤸','🧘','🚶',
   '💧','🥗','🍎','💊','🦷','😴','🛌','☕',
@@ -20,7 +20,6 @@ const HABIT_EMOJIS = [
   '💰','📈','🙏','☀️','🌙','❤️',
   '🔥','⭐','✨','🎓','🏆','🌍'
 ];
-
 const QUOTES = [
   "Small daily improvements are the key to staggering long-term results.",
   "We are what we repeatedly do. Excellence, then, is not an act, but a habit.",
@@ -69,6 +68,8 @@ let currentView = 'today';
 let showArchived = false;
 let calState = { habitId:null, y:0, m:0 };
 let heatmapState = { y:0, m:0 };
+let _monthCache = new Map();
+let _lastDayKey = '';
 
 /* ---------- storage ---------- */
 function loadMeta(){
@@ -79,26 +80,36 @@ function loadMeta(){
     if(!parsed || !Array.isArray(parsed.habits)) return;
     if(typeof parsed.userName !== 'string') parsed.userName = '';
     if(!['system','light','dark'].includes(parsed.theme)) parsed.theme = 'system';
-    parsed.habits.forEach((h,i)=>{
-      if(!h.id) h.id='h'+i+Date.now().toString(36);
-      if(typeof h.order!=='number') h.order=i;
-      if(typeof h.archived!=='boolean') h.archived=false;
-      if(!h.color) h.color=COLORS[i%COLORS.length];
-      if(!TYPE_LABELS[h.type]) h.type='daily';
-      if(typeof h.icon !== 'string') h.icon = '';
-    });
-    state=parsed;
+    parsed.habits = parsed.habits.map(migrateHabit).filter(Boolean);
+    state = { version: APP_VERSION, habits: parsed.habits, userName: parsed.userName, theme: parsed.theme };
   }catch(e){ console.warn('meta load failed', e); }
+}
+function migrateHabit(h, i){
+  if(!h || typeof h !== 'object') return null;
+  if(!h.id) h.id = 'h'+i+Date.now().toString(36);
+  if(typeof h.order !== 'number') h.order = i;
+  if(typeof h.archived !== 'boolean') h.archived = false;
+  if(!h.color) h.color = COLORS[i % COLORS.length];
+  if(!TYPE_LABELS[h.type]) h.type = 'daily';
+  if(typeof h.icon !== 'string') h.icon = '';
+  return h;
 }
 function saveMeta(){ localStorage.setItem(META_KEY, JSON.stringify(state)); }
 function monthKey(id,y,m){ return `${DATA_PREFIX}${id}:${y}-${String(m+1).padStart(2,'0')}`; }
 function loadMonth(id,y,m){
-  const raw = localStorage.getItem(monthKey(id,y,m));
-  if(!raw) return 0;
-  const n = parseInt(raw,36);
-  return Number.isFinite(n) ? (n>>>0) : 0;
+  const k = monthKey(id,y,m);
+  if(_monthCache.has(k)) return _monthCache.get(k);
+  let v = 0;
+  const raw = localStorage.getItem(k);
+  if(raw){ const n = parseInt(raw,36); if(Number.isFinite(n)) v = n>>>0; }
+  _monthCache.set(k, v);
+  return v;
 }
-function saveMonth(id,y,m,mask){ localStorage.setItem(monthKey(id,y,m),(mask>>>0).toString(36)); }
+function saveMonth(id,y,m,mask){
+  const k = monthKey(id,y,m);
+  localStorage.setItem(k,(mask>>>0).toString(36));
+  _monthCache.delete(k);
+}
 
 /* ---------- theme ---------- */
 function resolveTheme(pref){
@@ -114,24 +125,21 @@ function applyTheme(pref){
   if(tc) tc.setAttribute('content', resolved === 'dark' ? '#000000' : '#F2F2F7');
 }
 
-/* ---------- bits ---------- */
+/* ---------- bits / color ---------- */
 const getBit = (m,i) => (m>>>i)&1;
 const setBit = (m,i,v) => v ? ((m|(1<<i))>>>0) : ((m&~(1<<i))>>>0);
-
-/* ---------- color helper ---------- */
 function hexToRgba(hex, a){
-  if(!hex) return `rgba(0,0,0,${a})`;
-  const h = hex.replace('#','');
-  if(h.length !== 6) return hex;
-  const r = parseInt(h.slice(0,2),16);
-  const g = parseInt(h.slice(2,4),16);
-  const b = parseInt(h.slice(4,6),16);
+  if(typeof hex !== 'string' || !/^#[0-9A-Fa-f]{6}$/.test(hex)) return `rgba(0,0,0,${a})`;
+  const r = parseInt(hex.slice(1,3),16);
+  const g = parseInt(hex.slice(3,5),16);
+  const b = parseInt(hex.slice(5,7),16);
   return `rgba(${r},${g},${b},${a})`;
 }
 
 /* ---------- dates ---------- */
 const daysInMonth = (y,m) => new Date(y,m+1,0).getDate();
 function todayDate(){ const d=new Date(); d.setHours(0,0,0,0); return d; }
+function dayKey(d){ return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; }
 const isSameDay = (a,b) => a.getFullYear()===b.getFullYear() && a.getMonth()===b.getMonth() && a.getDate()===b.getDate();
 function getMonday(date){
   const d = new Date(date); d.setHours(0,0,0,0);
@@ -186,10 +194,10 @@ function expectedForMonth(h,y,m,today){
     case 'daily': return elapsed;
     case 'weekdays': { let c=0; for(let d=1;d<=elapsed;d++){const w=new Date(y,m,d).getDay(); if(w>=1&&w<=5)c++;} return c; }
     case 'weekend':  { let c=0; for(let d=1;d<=elapsed;d++){const w=new Date(y,m,d).getDay(); if(w===0||w===6)c++;} return c; }
-    case 'weekly':    return Math.floor(elapsed/7);
-    case 'biweekly':  return Math.floor(elapsed/7)*2;
-    case 'triweekly': return Math.floor(elapsed/7)*3;
-    case 'fortnightly': return Math.max(1, Math.round(elapsed/14));
+    case 'weekly':    return Math.max(1, Math.floor(elapsed/7));
+    case 'biweekly':  return Math.max(1, Math.floor(elapsed/7)) * 2;
+    case 'triweekly': return Math.max(1, Math.floor(elapsed/7)) * 3;
+    case 'fortnightly': return Math.max(1, Math.floor(elapsed/14));
     default: return 0;
   }
 }
@@ -197,9 +205,7 @@ function expectedForWeek(h,weekStart){
   if(h.type==='daily') return 7;
   if(h.type==='weekdays') return 5;
   if(h.type==='weekend') return 2;
-  if(h.type==='weekly') return 1;
-  if(h.type==='biweekly') return 2;
-  if(h.type==='triweekly') return 3;
+  if(QUOTA_RATE[h.type]) return QUOTA_RATE[h.type];
   if(h.type==='fortnightly'){
     const epochMonday = new Date(1970,0,5);
     const weeks = Math.floor((weekStart-epochMonday)/(7*24*3600*1000));
@@ -236,25 +242,60 @@ function statusFor(c,e){
 function pctFor(c,e){ if(e<=0) return null; return Math.round(Math.min(100,(c/e)*100)); }
 
 function computeStreaks(h,today){
-  if(h.type!=='daily' && h.type!=='weekdays' && h.type!=='weekend') return null;
-  let current=0;
-  let d=new Date(today);
-  const todayMask = loadMonth(h.id,d.getFullYear(),d.getMonth());
-  const todayDone = getBit(todayMask,d.getDate()-1)===1;
-  if(isScheduledOn(h,d) && !todayDone) d.setDate(d.getDate()-1);
-  for(let i=0;i<400;i++){
-    const y=d.getFullYear(),m=d.getMonth(),idx=d.getDate()-1;
-    const done = getBit(loadMonth(h.id,y,m),idx)===1;
-    if(isScheduledOn(h,d)){ if(done) current++; else break; }
-    d.setDate(d.getDate()-1);
+  if(h.type==='daily' || h.type==='weekdays' || h.type==='weekend'){
+    let current=0;
+    let d=new Date(today);
+    const todayMask = loadMonth(h.id,d.getFullYear(),d.getMonth());
+    const todayDone = getBit(todayMask,d.getDate()-1)===1;
+    if(isScheduledOn(h,d) && !todayDone) d.setDate(d.getDate()-1);
+    for(let i=0;i<400;i++){
+      const y=d.getFullYear(),m=d.getMonth(),idx=d.getDate()-1;
+      const done = getBit(loadMonth(h.id,y,m),idx)===1;
+      if(isScheduledOn(h,d)){ if(done) current++; else break; }
+      d.setDate(d.getDate()-1);
+    }
+    let best=0,run=0;
+    let s=new Date(today); s.setDate(s.getDate()-400);
+    for(let i=0;i<400;i++){
+      const y=s.getFullYear(),m=s.getMonth(),idx=s.getDate()-1;
+      const done = getBit(loadMonth(h.id,y,m),idx)===1;
+      if(isScheduledOn(h,s)){ if(done){run++; if(run>best) best=run;} else run=0; }
+      s.setDate(s.getDate()+1);
+    }
+    return { current, best };
   }
-  let best=0,run=0;
-  let s=new Date(today); s.setDate(s.getDate()-400);
-  for(let i=0;i<400;i++){
-    const y=s.getFullYear(),m=s.getMonth(),idx=s.getDate()-1;
-    const done = getBit(loadMonth(h.id,y,m),idx)===1;
-    if(isScheduledOn(h,s)){ if(done){run++; if(run>best) best=run;} else run=0; }
-    s.setDate(s.getDate()+1);
+  // Quota / fortnightly: consecutive weeks meeting target
+  const weekStart = getMonday(today);
+  let current = 0;
+  const curTarget = expectedForWeek(h, weekStart);
+  const curDone = countDoneInRange(h, weekStart, today);
+  if(curTarget > 0 && curDone >= curTarget) current++;
+  let d = new Date(weekStart);
+  d.setDate(d.getDate() - 7);
+  for(let i=0;i<52;i++){
+    const t = expectedForWeek(h, d);
+    if(t === 0){ d.setDate(d.getDate()-7); continue; }
+    const weekEnd = new Date(d); weekEnd.setDate(weekEnd.getDate()+6);
+    const done = countDoneInRange(h, d, weekEnd);
+    if(done >= t) current++;
+    else break;
+    d.setDate(d.getDate()-7);
+  }
+  let best = current, run = 0;
+  let s = new Date(weekStart);
+  s.setDate(s.getDate() - 52*7);
+  let w = new Date(s);
+  while(w <= weekStart){
+    const t = expectedForWeek(h, w);
+    if(t > 0){
+      const weekEnd = new Date(w); weekEnd.setDate(weekEnd.getDate()+6);
+      const isCurrentWeek = weekStart.getTime() === w.getTime();
+      const endClamped = isCurrentWeek ? today : weekEnd;
+      const done = countDoneInRange(h, w, endClamped);
+      if(done >= t){ run++; if(run>best) best=run; }
+      else if(!isCurrentWeek) run = 0;
+    }
+    w.setDate(w.getDate() + 7);
   }
   return { current, best };
 }
@@ -275,6 +316,10 @@ function el(tag,attrs={},...kids){
   }
   return e;
 }
+function btn(tag,attrs={},...kids){
+  // Creates a <button type="button"> and forwards the same attrs
+  return el(tag,{type:'button',...attrs},...kids);
+}
 function showModal(){ const m=document.getElementById('modal'); m.classList.remove('hidden'); m.setAttribute('aria-hidden','false'); }
 function hideModal(){ const m=document.getElementById('modal'); m.classList.add('hidden'); m.setAttribute('aria-hidden','true'); }
 const CHECK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg>';
@@ -282,7 +327,7 @@ const CHECK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-wi
 function showToast(message){
   const existing = document.querySelector('.toast');
   if(existing) existing.remove();
-  const t = el('div',{class:'toast'}, message);
+  const t = el('div',{class:'toast',role:'status','aria-live':'polite'}, message);
   document.body.appendChild(t);
   requestAnimationFrame(()=>{ requestAnimationFrame(()=>t.classList.add('show')); });
   setTimeout(()=>{
@@ -298,19 +343,30 @@ function avatarInitial(name){
   const first = trimmed.match(/[\p{L}\p{N}]/u);
   return first ? first[0].toUpperCase() : trimmed[0];
 }
-function avatarContent(h){
-  return h.icon ? h.icon : avatarInitial(h.name);
-}
+function avatarContent(h){ return h.icon ? h.icon : avatarInitial(h.name); }
 function avatarStyle(h){
   return h.icon ? `background:${hexToRgba(h.color, 0.20)}` : `background:${h.color}`;
 }
 function makeAvatar(h, small){
   const cls = 'habit-avatar'+(small?' sm':'')+(h.icon?' has-icon':'');
-  return el('div',{class:cls,style:avatarStyle(h)}, avatarContent(h));
+  return el('div',{class:cls,style:avatarStyle(h),'aria-hidden':'true'}, avatarContent(h));
+}
+
+function onKeyActivate(handler){
+  return (e) => {
+    if(e.key === 'Enter' || e.key === ' '){
+      e.preventDefault();
+      handler(e);
+    }
+  };
 }
 
 /* ---------- views ---------- */
 function render(){
+  _monthCache = new Map();
+  const today = todayDate();
+  _lastDayKey = dayKey(today);
+
   const view=document.getElementById('view');
   view.innerHTML='';
   if(currentView==='today') renderToday(view);
@@ -338,10 +394,7 @@ function renderToday(view){
   }
 
   const scheduledToday = active.filter(h => isScheduledOn(h, today));
-  const doneToday = scheduledToday.filter(h => {
-    const mask = loadMonth(h.id, y, m);
-    return getBit(mask, today.getDate()-1) === 1;
-  });
+  const doneToday = scheduledToday.filter(h => getBit(loadMonth(h.id,y,m), today.getDate()-1) === 1);
 
   view.appendChild(renderHero(doneToday.length, scheduledToday.length, false));
 
@@ -357,7 +410,7 @@ function renderToday(view){
 
   if(archived.length){
     if(!showArchived){
-      const b = el('button',{class:'btn secondary',style:'margin-top:18px'},`Show archived (${archived.length})`);
+      const b = el('button',{class:'btn secondary',style:'margin-top:18px',type:'button'},`Show archived (${archived.length})`);
       b.addEventListener('click',()=>{ showArchived=true; render(); });
       view.appendChild(b);
     } else {
@@ -365,7 +418,7 @@ function renderToday(view){
       const g = el('div',{class:'grouped'});
       for(const h of archived) g.appendChild(renderHabitRow(h,today,y,m));
       view.appendChild(g);
-      const b = el('button',{class:'btn secondary',style:'margin-top:14px'},'Hide archived');
+      const b = el('button',{class:'btn secondary',style:'margin-top:14px',type:'button'},'Hide archived');
       b.addEventListener('click',()=>{ showArchived=false; render(); });
       view.appendChild(b);
     }
@@ -376,14 +429,12 @@ function renderHero(doneCount, totalCount, isEmpty){
   const hero = el('div',{class:'hero'});
   hero.appendChild(el('div',{class:'hero-greeting'}, heroGreeting()));
   hero.appendChild(el('div',{class:'hero-date'}, formatDateLong()));
-
   let status;
   if(isEmpty) status = 'Add a habit to begin ✨';
   else if(totalCount===0) status = 'Rest day — nothing scheduled';
   else if(doneCount===totalCount) status = 'All done today! 🎉';
   else status = `${doneCount} of ${totalCount} done today`;
   hero.appendChild(el('div',{class:'hero-status'}, status));
-
   hero.appendChild(el('div',{class:'hero-quote'}, '“' + dailyQuote() + '”'));
   return hero;
 }
@@ -402,22 +453,15 @@ function renderWeekRing(active,today){
   const card = el('div',{class:'ring-card'});
   const wrap = el('div',{class:'ring-wrap'});
   wrap.innerHTML = `
-    <svg class="ring-svg" viewBox="0 0 100 100">
-      <defs>
-        <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#4F8CFF"/>
-          <stop offset="55%" stop-color="#A855F7"/>
-          <stop offset="100%" stop-color="#EC4899"/>
-        </linearGradient>
-      </defs>
+    <svg class="ring-svg" viewBox="0 0 100 100" aria-hidden="true">
+      <defs><linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#4F8CFF"/><stop offset="55%" stop-color="#A855F7"/><stop offset="100%" stop-color="#EC4899"/>
+      </linearGradient></defs>
       <circle class="ring-track" cx="50" cy="50" r="${r}"></circle>
-      <circle class="ring-progress" cx="50" cy="50" r="${r}"
-        stroke="url(#ringGrad)"
-        stroke-dasharray="${circ.toFixed(2)}"
-        stroke-dashoffset="${offset.toFixed(2)}"></circle>
+      <circle class="ring-progress" cx="50" cy="50" r="${r}" stroke="url(#ringGrad)"
+        stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}"></circle>
     </svg>
-    <div class="ring-center"><div class="ring-pct">${pctDisplay}%</div></div>
-  `;
+    <div class="ring-center"><div class="ring-pct">${pctDisplay}%</div></div>`;
   card.appendChild(wrap);
 
   const text = el('div',{class:'ring-text'});
@@ -426,11 +470,9 @@ function renderWeekRing(active,today){
   const wd = today.getDay();
   const daysLeft = wd===0 ? 0 : 7-wd;
   if(daysLeft>0 && pct<1){
-    text.appendChild(el('div',{class:'ring-detail',style:'margin-top:4px'},
-      `${daysLeft} day${daysLeft!==1?'s':''} left`));
+    text.appendChild(el('div',{class:'ring-detail',style:'margin-top:4px'},`${daysLeft} day${daysLeft!==1?'s':''} left`));
   } else if(pct>=1 && target>0){
-    text.appendChild(el('div',{class:'ring-detail',style:'margin-top:4px;color:var(--green);font-weight:600'},
-      'Perfect week 🎉'));
+    text.appendChild(el('div',{class:'ring-detail',style:'margin-top:4px;color:var(--green);font-weight:600'},'Perfect week 🎉'));
   }
   card.appendChild(text);
   return card;
@@ -444,8 +486,14 @@ function renderHabitRow(h,today,y,m){
   const st = statusFor(completed,expected);
   const pct = pctFor(completed,expected);
   const scheduledToday = isScheduledOn(h,today) && !h.archived;
+  const label = h.name;
 
-  const row = el('div',{class:'grouped-row'});
+  const row = el('div',{
+    class:'grouped-row',
+    role:'button',
+    tabindex:'0',
+    'aria-label':`Open calendar for ${label}`
+  });
   row.appendChild(makeAvatar(h,false));
 
   const main = el('div',{class:'habit-main'});
@@ -461,16 +509,20 @@ function renderHabitRow(h,today,y,m){
   if(pct!=null && st!=='neutral') row.appendChild(el('span',{class:'pill '+st},pct+'%'));
 
   const toggle = el('button',{
+    type:'button',
     class:'check'+(doneToday?' on':''),
     style: doneToday ? `background:${h.color};border-color:${h.color}` : `border-color:${h.color}`,
     disabled: !scheduledToday,
-    'aria-label':'Toggle today'
+    'aria-label': doneToday ? `Mark ${label} as not done today` : `Mark ${label} as done today`,
+    'aria-pressed': doneToday ? 'true' : 'false'
   });
   if(doneToday) toggle.innerHTML = CHECK_SVG;
   toggle.addEventListener('click',(e)=>{ e.stopPropagation(); toggleDay(h.id,today); });
+  toggle.addEventListener('keydown',(e)=>{ if(e.key==='Enter'||e.key===' '){ e.stopPropagation(); } });
   row.appendChild(toggle);
 
   row.addEventListener('click',()=>openCalendar(h.id));
+  row.addEventListener('keydown', onKeyActivate(()=>openCalendar(h.id)));
   return row;
 }
 
@@ -483,7 +535,6 @@ function renderStats(view){
     view.appendChild(empty);
     return;
   }
-
   if(!heatmapState.y){
     heatmapState.y = today.getFullYear();
     heatmapState.m = today.getMonth();
@@ -536,7 +587,6 @@ function renderStats(view){
     }
     topLine.appendChild(trend);
     row.appendChild(topLine);
-
     row.appendChild(renderHabitStrip(h,y,m,today));
     grouped.appendChild(row);
   }
@@ -547,16 +597,14 @@ function renderStats(view){
 
 function renderMonthHeatmap(active,today,y,m){
   const card = el('div',{class:'heatmap-card'});
-
   const nav = el('div',{class:'heatmap-header'});
-  const prev = el('button',{class:'heatmap-nav'});
+  const prev = el('button',{class:'heatmap-nav',type:'button','aria-label':'Previous month'});
   prev.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="M15 18l-6-6 6-6"/></svg>';
   prev.addEventListener('click',()=>{ const d=new Date(y,m-1,1); heatmapState.y=d.getFullYear(); heatmapState.m=d.getMonth(); render(); });
-  const next = el('button',{class:'heatmap-nav'});
+  const next = el('button',{class:'heatmap-nav',type:'button','aria-label':'Next month'});
   next.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="M9 18l6-6-6-6"/></svg>';
   next.addEventListener('click',()=>{ const d=new Date(y,m+1,1); heatmapState.y=d.getFullYear(); heatmapState.m=d.getMonth(); render(); });
-  const title = el('div',{class:'heatmap-title'},
-    new Date(y,m,1).toLocaleDateString(undefined,{month:'long',year:'numeric'}));
+  const title = el('div',{class:'heatmap-title'},new Date(y,m,1).toLocaleDateString(undefined,{month:'long',year:'numeric'}));
   nav.appendChild(prev); nav.appendChild(title); nav.appendChild(next);
   card.appendChild(nav);
 
@@ -565,7 +613,6 @@ function renderMonthHeatmap(active,today,y,m){
   const first = new Date(y,m,1);
   const offset = (first.getDay()+6)%7;
   for(let i=0;i<offset;i++) grid.appendChild(el('div',{class:'heatmap-day empty'}));
-
   const dim = daysInMonth(y,m);
   for(let d=1;d<=dim;d++){
     const date = new Date(y,m,d);
@@ -582,22 +629,19 @@ function renderMonthHeatmap(active,today,y,m){
       level = done>=scheduled ? 4 : (r>=0.66 ? 3 : r>=0.33 ? 2 : 1);
     }
     const future = date>today;
-    const cell = el('div',{
+    grid.appendChild(el('div',{
       class:'heatmap-day'+(future?' future':'')+(isSameDay(date,today)?' today':''),
-      'data-level': String(future ? 0 : level)
-    }, String(d));
-    grid.appendChild(cell);
+      'data-level': String(future ? 0 : level),
+      'aria-label': `${date.toDateString()}: ${done} of ${scheduled} done`
+    }, String(d)));
   }
   card.appendChild(grid);
 
   const legend = el('div',{class:'heatmap-legend'});
   legend.appendChild(el('span',{},'Less'));
-  for(let i=0;i<=4;i++){
-    legend.appendChild(el('div',{class:'heatmap-legend-box','data-level':String(i)}));
-  }
+  for(let i=0;i<=4;i++) legend.appendChild(el('div',{class:'heatmap-legend-box','data-level':String(i)}));
   legend.appendChild(el('span',{},'More'));
   card.appendChild(legend);
-
   return card;
 }
 
@@ -611,11 +655,8 @@ function renderHabitStrip(h,y,m,today){
     const scheduled = isScheduledOn(h,date);
     const future = date>today;
     const box = el('div',{class:'strip-box'});
-    if(done && scheduled){
-      box.style.background = h.color;
-    } else if(!scheduled){
-      box.classList.add('off');
-    }
+    if(done && scheduled) box.style.background = h.color;
+    else if(!scheduled) box.classList.add('off');
     if(future) box.classList.add('future');
     strip.appendChild(box);
   }
@@ -625,11 +666,8 @@ function renderHabitStrip(h,y,m,today){
 function renderSettings(view){
   view.appendChild(el('div',{class:'section-header',style:'margin-top:8px'},'Personalize'));
   const gp = el('div',{class:'grouped'});
-  gp.appendChild(actionRow(
-    state.userName ? state.userName : 'Your Name',
-    state.userName ? 'Tap to change greeting name' : 'Get a personalized greeting',
-    openNameForm
-  ));
+  gp.appendChild(actionRow(state.userName || 'Your Name',
+    state.userName ? 'Tap to change greeting name' : 'Get a personalized greeting', openNameForm));
   const themeLabel = {system:'Match system', light:'Light', dark:'Dark'}[state.theme||'system'];
   gp.appendChild(actionRow('Appearance', themeLabel, openThemePicker));
   view.appendChild(gp);
@@ -670,13 +708,14 @@ function renderSettings(view){
 }
 
 function actionRow(title,subtitle,onClick){
-  const row = el('div',{class:'grouped-row'});
+  const row = el('div',{class:'grouped-row',role:'button',tabindex:'0'});
   const main = el('div',{class:'habit-main'});
   main.appendChild(el('div',{class:'habit-name',style:'color:var(--blue)'},title));
   if(subtitle) main.appendChild(el('div',{class:'habit-meta'},subtitle));
   row.appendChild(main);
-  row.innerHTML += '<svg viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="12" height="12" style="flex-shrink:0"><path d="M9 18l6-6-6-6"/></svg>';
+  row.innerHTML += '<svg viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="12" height="12" style="flex-shrink:0" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>';
   row.addEventListener('click',onClick);
+  row.addEventListener('keydown', onKeyActivate(onClick));
   return row;
 }
 
@@ -685,10 +724,10 @@ function openThemePicker(){
   const c = document.getElementById('modal-content');
   c.innerHTML = '';
   const header = el('div',{class:'sheet-header'});
-  const cancel = el('button',{class:'sheet-btn'},'Cancel');
+  const cancel = el('button',{class:'sheet-btn',type:'button'},'Cancel');
   cancel.addEventListener('click', hideModal);
   const title = el('div',{class:'sheet-title'},'Appearance');
-  const done = el('button',{class:'sheet-btn primary'},'Done');
+  const done = el('button',{class:'sheet-btn primary',type:'button'},'Done');
   done.addEventListener('click', hideModal);
   header.appendChild(cancel); header.appendChild(title); header.appendChild(done);
   c.appendChild(header);
@@ -700,19 +739,17 @@ function openThemePicker(){
   ];
   const g = el('div',{class:'grouped',style:'margin:0'});
   for(const o of opts){
-    const row = el('div',{class:'grouped-row'});
+    const row = el('div',{class:'grouped-row',role:'button',tabindex:'0','aria-label':o.label});
     const main = el('div',{class:'habit-main'});
     main.appendChild(el('div',{class:'habit-name'}, o.label));
     main.appendChild(el('div',{class:'habit-meta'}, o.sub));
     row.appendChild(main);
     if((state.theme||'system')===o.value){
-      row.appendChild(el('span',{style:'color:var(--blue);font-weight:700;font-size:18px'}, '✓'));
+      row.appendChild(el('span',{style:'color:var(--blue);font-weight:700;font-size:18px','aria-hidden':'true'}, '✓'));
     }
-    row.addEventListener('click',()=>{
-      applyTheme(o.value);
-      hideModal(); render();
-      showToast(`Appearance: ${o.label}`);
-    });
+    const pick = ()=>{ applyTheme(o.value); hideModal(); render(); showToast(`Appearance: ${o.label}`); };
+    row.addEventListener('click', pick);
+    row.addEventListener('keydown', onKeyActivate(pick));
     g.appendChild(row);
   }
   c.appendChild(g);
@@ -723,17 +760,16 @@ function openThemePicker(){
 function openNameForm(){
   const c = document.getElementById('modal-content');
   c.innerHTML='';
-
   const header = el('div',{class:'sheet-header'});
-  const cancel = el('button',{class:'sheet-btn'},'Cancel');
+  const cancel = el('button',{class:'sheet-btn',type:'button'},'Cancel');
   cancel.addEventListener('click',hideModal);
   const title = el('div',{class:'sheet-title'},'Your Name');
-  const saveBtn = el('button',{class:'sheet-btn primary'},'Save');
+  const saveBtn = el('button',{class:'sheet-btn primary',type:'button'},'Save');
   header.appendChild(cancel); header.appendChild(title); header.appendChild(saveBtn);
   c.appendChild(header);
 
-  c.appendChild(el('label',{},'What should we call you?'));
-  const input = el('input',{type:'text',placeholder:'e.g. Ashutosh',value:state.userName||'',maxlength:'30'});
+  c.appendChild(el('label',{for:'nameInput'},'What should we call you?'));
+  const input = el('input',{id:'nameInput',type:'text',placeholder:'Your name',value:state.userName||'',maxlength:'30'});
   c.appendChild(input);
   c.appendChild(el('div',{class:'habit-meta',style:'padding:10px 4px 0'},
     'This name is only used to personalize your greeting. It never leaves your device.'));
@@ -743,7 +779,6 @@ function openNameForm(){
     saveMeta(); hideModal(); render();
     showToast(state.userName ? `Hi, ${state.userName}! 👋` : 'Name cleared');
   });
-
   showModal();
   setTimeout(()=>input.focus(),60);
 }
@@ -772,23 +807,22 @@ function renderCalendar(){
 
   const c = document.getElementById('modal-content');
   c.innerHTML='';
-
   const header = el('div',{class:'sheet-header'});
-  const close = el('button',{class:'sheet-btn'},'Done');
+  const close = el('button',{class:'sheet-btn',type:'button'},'Done');
   close.addEventListener('click',hideModal);
   const title = el('div',{class:'sheet-title',style:'display:flex;align-items:center;gap:8px'});
   title.appendChild(makeAvatar(h,true));
   title.appendChild(document.createTextNode(h.name));
-  const edit = el('button',{class:'sheet-btn primary'},'Edit');
+  const edit = el('button',{class:'sheet-btn primary',type:'button'},'Edit');
   edit.addEventListener('click',()=>{ hideModal(); openHabitForm(h); });
   header.appendChild(close); header.appendChild(title); header.appendChild(edit);
   c.appendChild(header);
 
   const nav = el('div',{style:'display:flex;align-items:center;gap:8px'});
-  const prev = el('button',{class:'icon-btn'});
+  const prev = el('button',{class:'icon-btn',type:'button','aria-label':'Previous month'});
   prev.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>';
   prev.addEventListener('click',()=>{ const d=new Date(y,m-1,1); calState.y=d.getFullYear(); calState.m=d.getMonth(); renderCalendar(); });
-  const next = el('button',{class:'icon-btn'});
+  const next = el('button',{class:'icon-btn',type:'button','aria-label':'Next month'});
   next.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>';
   next.addEventListener('click',()=>{ const d=new Date(y,m+1,1); calState.y=d.getFullYear(); calState.m=d.getMonth(); renderCalendar(); });
   const label = el('div',{style:'flex:1;text-align:center;font-weight:600'},
@@ -818,14 +852,20 @@ function renderCalendar(){
     const future = date>today;
     const scheduled = isScheduledOn(h,date);
     const cls = 'day'+(done?' done':'')+(future?' future':'')+(!scheduled?' off':'')+(isSameDay(date,today)?' today':'');
-    const cell = el('div',{class:cls,style: done?`background:${h.color}`:''},String(d));
+    const cell = el('div',{
+      class:cls,style: done?`background:${h.color}`:'',
+      role: (!future && scheduled) ? 'button' : null,
+      tabindex: (!future && scheduled) ? '0' : null,
+      'aria-label': `${date.toDateString()}: ${done?'done':'not done'}${!scheduled?' (not scheduled)':''}`
+    },String(d));
     if(!future && scheduled){
-      cell.addEventListener('click',()=>{
+      const toggle = ()=>{
         const nm = setBit(mask,idx,done?0:1);
         saveMonth(h.id,y,m,nm);
-        haptic(8);
-        renderCalendar(); render();
-      });
+        haptic(8); renderCalendar(); render();
+      };
+      cell.addEventListener('click',toggle);
+      cell.addEventListener('keydown', onKeyActivate(toggle));
     }
     grid.appendChild(cell);
   }
@@ -843,17 +883,16 @@ function openHabitForm(habit){
 
   const c = document.getElementById('modal-content');
   c.innerHTML='';
-
   const header = el('div',{class:'sheet-header'});
-  const cancel = el('button',{class:'sheet-btn'},'Cancel');
+  const cancel = el('button',{class:'sheet-btn',type:'button'},'Cancel');
   cancel.addEventListener('click',hideModal);
   const title = el('div',{class:'sheet-title'},isEdit?'Edit Habit':'New Habit');
-  const saveBtn = el('button',{class:'sheet-btn primary'},'Save');
+  const saveBtn = el('button',{class:'sheet-btn primary',type:'button'},'Save');
   header.appendChild(cancel); header.appendChild(title); header.appendChild(saveBtn);
   c.appendChild(header);
 
-  c.appendChild(el('label',{},'Name'));
-  const nameInput = el('input',{type:'text',placeholder:'e.g. Gym, Read, Meditate',value:draft.name,maxlength:'40'});
+  c.appendChild(el('label',{for:'habitName'},'Name'));
+  const nameInput = el('input',{id:'habitName',type:'text',placeholder:'e.g. Gym, Read, Meditate',value:draft.name,maxlength:'40'});
   c.appendChild(nameInput);
 
   c.appendChild(el('label',{},'Icon'));
@@ -861,27 +900,27 @@ function openHabitForm(habit){
   const iconOptions = [];
   const mkIconOpt = (value, display) => {
     const isLetter = value === '';
-    const btn = el('div',{
+    const b = el('button',{
+      type:'button',
       class:'icon-option'+(draft.icon===value?' sel':'')+(isLetter?' letter-opt':''),
-      title: isLetter ? 'Use first letter' : value
+      title: isLetter ? 'Use first letter' : value,
+      'aria-label': isLetter ? 'Use first letter of name' : `Icon ${value}`
     }, display);
-    btn.addEventListener('click',()=>{
+    b.addEventListener('click',()=>{
       draft.icon = value;
       iconOptions.forEach(o => o.el.classList.toggle('sel', o.val === value));
       if(customInput) customInput.value = (value && !HABIT_EMOJIS.includes(value)) ? value : '';
     });
-    iconOptions.push({el:btn, val:value});
-    return btn;
+    iconOptions.push({el:b, val:value});
+    return b;
   };
   iconGrid.appendChild(mkIconOpt('', 'A'));
-  for(const em of HABIT_EMOJIS){
-    iconGrid.appendChild(mkIconOpt(em, em));
-  }
+  for(const em of HABIT_EMOJIS) iconGrid.appendChild(mkIconOpt(em, em));
   c.appendChild(iconGrid);
 
   const customInput = el('input',{type:'text',placeholder:'Or type any emoji (e.g. 🧗)',maxlength:'10',
     value: (draft.icon && !HABIT_EMOJIS.includes(draft.icon)) ? draft.icon : '',
-    style:'margin-top:10px'});
+    style:'margin-top:10px','aria-label':'Custom emoji'});
   customInput.addEventListener('input', ()=>{
     const v = customInput.value.trim();
     draft.icon = v;
@@ -892,7 +931,12 @@ function openHabitForm(habit){
   c.appendChild(el('label',{},'Color'));
   const swWrap = el('div',{class:'swatches'});
   for(const col of COLORS){
-    const sw = el('div',{class:'swatch'+(draft.color===col?' sel':''),style:`background:${col}`});
+    const sw = el('button',{
+      type:'button',
+      class:'swatch'+(draft.color===col?' sel':''),
+      style:`background:${col}`,
+      'aria-label':`Color ${col}`
+    });
     sw.addEventListener('click',()=>{
       draft.color = col;
       swWrap.querySelectorAll('.swatch').forEach(s=>s.classList.remove('sel'));
@@ -902,8 +946,8 @@ function openHabitForm(habit){
   }
   c.appendChild(swWrap);
 
-  c.appendChild(el('label',{},'Schedule'));
-  const select = el('select');
+  c.appendChild(el('label',{for:'habitSchedule'},'Schedule'));
+  const select = el('select',{id:'habitSchedule'});
   for(const t of TYPES){
     const opt = el('option',{value:t},TYPE_LABELS[t]);
     if(draft.type===t) opt.selected = true;
@@ -913,14 +957,26 @@ function openHabitForm(habit){
 
   if(isEdit){
     const actions = el('div',{class:'row-actions'});
-    const up = el('button',{class:'btn secondary'},'↑ Move up');
+    const up = el('button',{class:'btn secondary',type:'button'},'↑ Move up');
     up.addEventListener('click',()=>{ moveHabit(draft.id,-1); hideModal(); render(); });
-    const down = el('button',{class:'btn secondary'},'↓ Move down');
+    const down = el('button',{class:'btn secondary',type:'button'},'↓ Move down');
     down.addEventListener('click',()=>{ moveHabit(draft.id,1); hideModal(); render(); });
     actions.appendChild(up); actions.appendChild(down);
     c.appendChild(actions);
 
-    const del = el('button',{class:'btn danger'},'Delete habit');
+    // Archive / Unarchive
+    const archiveBtn = el('button',{class:'btn secondary',type:'button',style:'margin-top:10px'},
+      draft.archived ? 'Unarchive habit' : 'Archive habit');
+    archiveBtn.addEventListener('click',()=>{
+      const i = state.habits.findIndex(x=>x.id===draft.id);
+      if(i < 0) return;
+      state.habits[i].archived = !state.habits[i].archived;
+      saveMeta(); hideModal(); render();
+      showToast(state.habits[i].archived ? 'Habit archived' : 'Habit unarchived');
+    });
+    c.appendChild(archiveBtn);
+
+    const del = el('button',{class:'btn danger',type:'button'},'Delete habit');
     del.addEventListener('click',()=>{
       if(!confirm('Delete this habit and all its history? This cannot be undone.')) return;
       state.habits = state.habits.filter(x=>x.id!==draft.id);
@@ -972,10 +1028,7 @@ function toggleDay(habitId,date){
   if(!wasDone && isSameDay(date,todayDate())){
     haptic(12);
     const scheduled = state.habits.filter(x => !x.archived && isScheduledOn(x,date));
-    const allDone = scheduled.every(x=>{
-      const xm = loadMonth(x.id,y,m);
-      return getBit(xm,idx)===1;
-    });
+    const allDone = scheduled.every(x=> getBit(loadMonth(x.id,y,m),idx)===1);
     if(allDone && scheduled.length>0) showToast('🎉 All habits done for today!');
     else showToast(`✓ ${h.name}`);
   }
@@ -999,6 +1052,43 @@ function exportData(){
   showToast('Backup downloaded ✓');
 }
 
+function sanitizeColor(c){
+  return (typeof c === 'string' && /^#[0-9A-Fa-f]{6}$/.test(c)) ? c : COLORS[0];
+}
+function sanitizeHabit(h, i){
+  if(!h || typeof h !== 'object') return null;
+  const name = (typeof h.name === 'string') ? h.name.slice(0, 40).trim() : '';
+  if(!name) return null;
+  const id = (typeof h.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(h.id))
+    ? h.id
+    : ('h'+Date.now().toString(36)+Math.random().toString(36).slice(2,6));
+  return {
+    id,
+    name,
+    type: TYPE_LABELS[h.type] ? h.type : 'daily',
+    color: sanitizeColor(h.color),
+    icon: (typeof h.icon === 'string') ? h.icon.slice(0, 12) : '',
+    order: Number.isFinite(h.order) ? h.order : i,
+    archived: !!h.archived
+  };
+}
+function sanitizeImport(parsed){
+  if(!parsed || typeof parsed !== 'object') return null;
+  if(!parsed.meta || !Array.isArray(parsed.meta.habits)) return null;
+  const habits = parsed.meta.habits.map(sanitizeHabit).filter(Boolean);
+  const userName = typeof parsed.meta.userName === 'string' ? parsed.meta.userName.slice(0, 30) : '';
+  const theme = ['system','light','dark'].includes(parsed.meta.theme) ? parsed.meta.theme : 'system';
+  const data = {};
+  if(parsed.data && typeof parsed.data === 'object'){
+    for(const [k,v] of Object.entries(parsed.data)){
+      if(typeof k === 'string' && k.startsWith(DATA_PREFIX) && typeof v === 'string' && /^[0-9a-z]{1,10}$/i.test(v)){
+        const num = parseInt(v, 36);
+        if(Number.isFinite(num) && num >= 0 && num <= 0xFFFFFFFF) data[k] = v;
+      }
+    }
+  }
+  return { meta: { version: APP_VERSION, habits, userName, theme }, data };
+}
 function importData(){
   const input = document.createElement('input');
   input.type='file'; input.accept='application/json,.json';
@@ -1008,16 +1098,14 @@ function importData(){
     reader.onload = ()=>{
       try{
         const parsed = JSON.parse(reader.result);
-        if(!parsed || !parsed.meta || !Array.isArray(parsed.meta.habits)) throw new Error('Invalid file');
+        const clean = sanitizeImport(parsed);
+        if(!clean) throw new Error('Invalid file format');
         if(!confirm('Replace all current data with the imported file?')) return;
         for(const k of Object.keys(localStorage)){
           if(k===META_KEY || k.startsWith(DATA_PREFIX)) localStorage.removeItem(k);
         }
-        state = parsed.meta;
-        if(typeof state.userName!=='string') state.userName='';
-        if(!['system','light','dark'].includes(state.theme)) state.theme='system';
-        saveMeta();
-        for(const [k,v] of Object.entries(parsed.data||{})) localStorage.setItem(k,v);
+        state = clean.meta; saveMeta();
+        for(const [k,v] of Object.entries(clean.data)) localStorage.setItem(k,v);
         applyTheme(state.theme);
         render(); showToast('Import complete ✓');
       }catch(e){ alert('Import failed: '+e.message); }
@@ -1030,9 +1118,7 @@ function importData(){
 function downloadIcon(){
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" viewBox="0 0 180 180">
     <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#4F8CFF"/>
-      <stop offset="55%" stop-color="#A855F7"/>
-      <stop offset="100%" stop-color="#EC4899"/>
+      <stop offset="0%" stop-color="#4F8CFF"/><stop offset="55%" stop-color="#A855F7"/><stop offset="100%" stop-color="#EC4899"/>
     </linearGradient></defs>
     <rect width="180" height="180" rx="40" fill="url(#g)"/>
     <path d="M48 94 L78 124 L134 60" fill="none" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
@@ -1057,7 +1143,14 @@ function downloadIcon(){
 }
 
 /* ---------- init ---------- */
+function checkDayRollover(){
+  if(document.visibilityState !== 'visible') return;
+  const t = todayDate();
+  if(dayKey(t) !== _lastDayKey){ render(); }
+}
+
 function init(){
+  console.log(`Habit Tracker v${APP_VERSION} loaded`);
   loadMeta();
   applyTheme(state.theme || 'system');
 
@@ -1073,6 +1166,10 @@ function init(){
   });
   document.getElementById('btnAdd').addEventListener('click',()=>openHabitForm(null));
   document.querySelector('#modal .modal-backdrop').addEventListener('click',hideModal);
+  document.addEventListener('keydown',(e)=>{ if(e.key==='Escape') hideModal(); });
+
+  document.addEventListener('visibilitychange', checkDayRollover);
+  setInterval(checkDayRollover, 60000);
 
   if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{});
 
