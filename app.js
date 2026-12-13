@@ -54,10 +54,11 @@ const QUOTES = [
   "Do something today that your future self will thank you for."
 ];
 
-let state = { version: APP_VERSION, habits: [] };
+let state = { version: APP_VERSION, habits: [], userName: '' };
 let currentView = 'today';
 let showArchived = false;
 let calState = { habitId:null, y:0, m:0 };
+let heatmapState = { y:0, m:0 };
 
 /* ---------- storage ---------- */
 function loadMeta(){
@@ -66,6 +67,7 @@ function loadMeta(){
     if(!raw) return;
     const parsed = JSON.parse(raw);
     if(!parsed || !Array.isArray(parsed.habits)) return;
+    if(typeof parsed.userName !== 'string') parsed.userName = '';
     parsed.habits.forEach((h,i)=>{
       if(!h.id) h.id='h'+i+Date.now().toString(36);
       if(typeof h.order!=='number') h.order=i;
@@ -100,9 +102,9 @@ function getMonday(date){
   d.setDate(d.getDate() + (wd===0 ? -6 : 1-wd));
   return d;
 }
-function greeting(){
+function greetingBase(){
   const h = new Date().getHours();
-  if(h<5) return 'Late night';
+  if(h<5) return 'Good night';
   if(h<12) return 'Good morning';
   if(h<17) return 'Good afternoon';
   if(h<21) return 'Good evening';
@@ -115,6 +117,12 @@ function greetingEmoji(){
   if(h<17) return '🌤️';
   if(h<21) return '🌆';
   return '🌙';
+}
+function heroGreeting(){
+  const base = greetingBase();
+  const emoji = greetingEmoji();
+  const name = (state.userName || '').trim();
+  return name ? `${base}, ${name} ${emoji}` : `${base} ${emoji}`;
 }
 function dailyQuote(){
   const today = new Date();
@@ -296,6 +304,8 @@ function renderToday(view){
     const grouped = el('div',{class:'grouped'});
     for(const h of active) grouped.appendChild(renderHabitRow(h,today,y,m));
     view.appendChild(grouped);
+    view.appendChild(el('div',{class:'habit-meta',style:'text-align:center;margin-top:12px;font-size:12px'},
+      'Tap any habit to see its month calendar'));
   }
 
   if(archived.length){
@@ -317,13 +327,13 @@ function renderToday(view){
 
 function renderHero(doneCount, totalCount, isEmpty){
   const hero = el('div',{class:'hero'});
-  hero.appendChild(el('div',{class:'hero-greeting'}, `${greeting()} ${greetingEmoji()}`));
+  hero.appendChild(el('div',{class:'hero-greeting'}, heroGreeting()));
   hero.appendChild(el('div',{class:'hero-date'}, formatDateLong()));
 
   let status;
   if(isEmpty) status = 'Add a habit to begin ✨';
   else if(totalCount===0) status = 'Rest day — nothing scheduled';
-  else if(doneCount===totalCount) status = `All done today! 🎉`;
+  else if(doneCount===totalCount) status = 'All done today! 🎉';
   else status = `${doneCount} of ${totalCount} done today`;
   hero.appendChild(el('div',{class:'hero-status'}, status));
 
@@ -417,6 +427,7 @@ function renderHabitRow(h,today,y,m){
   return row;
 }
 
+/* ---------- stats view (with heatmap) ---------- */
 function renderStats(view){
   const today=todayDate();
   const active = state.habits.filter(h=>!h.archived).sort((a,b)=>a.order-b.order);
@@ -426,14 +437,19 @@ function renderStats(view){
     view.appendChild(empty);
     return;
   }
-  const y=today.getFullYear(), m=today.getMonth();
 
+  if(!heatmapState.y){
+    heatmapState.y = today.getFullYear();
+    heatmapState.m = today.getMonth();
+  }
+  const y = heatmapState.y, m = heatmapState.m;
+
+  // Summary chips for current month
   const counts = {green:0,amber:0,red:0,neutral:0};
   for(const h of active){
     const st = statusFor(completedInMonth(h,y,m),expectedForMonth(h,y,m,today));
     counts[st]++;
   }
-
   const summary = el('div',{class:'ring-card'});
   const st = el('div',{class:'ring-text'});
   st.appendChild(el('div',{class:'ring-title'},
@@ -447,6 +463,10 @@ function renderStats(view){
   summary.appendChild(st);
   view.appendChild(summary);
 
+  // Month heatmap
+  view.appendChild(renderMonthHeatmap(active, today, y, m));
+
+  // Per-habit rows with mini month strip
   view.appendChild(el('div',{class:'section-header'},'By habit'));
   const grouped = el('div',{class:'grouped'});
   for(const h of active){
@@ -455,13 +475,14 @@ function renderStats(view){
     const st2 = statusFor(completed,expected);
     const pct = pctFor(completed,expected);
 
-    const row = el('div',{class:'grouped-row no-press'});
-    row.appendChild(el('div',{class:'habit-avatar sm',style:`background:${h.color}`}, avatarInitial(h.name)));
+    const row = el('div',{class:'grouped-row no-press',style:'flex-direction:column;align-items:stretch'});
+    const topLine = el('div',{style:'display:flex;align-items:center;gap:12px;width:100%'});
+    topLine.appendChild(el('div',{class:'habit-avatar sm',style:`background:${h.color}`}, avatarInitial(h.name)));
     const main = el('div',{class:'habit-main'});
     main.appendChild(el('div',{class:'habit-name'},h.name));
     main.appendChild(el('div',{class:'habit-meta'},`${completed}/${expected||'—'} · ${TYPE_LABELS[h.type]}`));
-    row.appendChild(main);
-    if(pct!=null) row.appendChild(el('span',{class:'pill '+st2},pct+'%'));
+    topLine.appendChild(main);
+    if(pct!=null) topLine.appendChild(el('span',{class:'pill '+st2},pct+'%'));
 
     const trend = el('div',{class:'trend'});
     for(let i=2;i>=0;i--){
@@ -470,15 +491,109 @@ function renderStats(view){
         expectedForMonth(h,d.getFullYear(),d.getMonth(),today));
       trend.appendChild(el('span',{class:s2}));
     }
-    row.appendChild(trend);
+    topLine.appendChild(trend);
+    row.appendChild(topLine);
+
+    // Mini month strip
+    row.appendChild(renderHabitStrip(h,y,m,today));
     grouped.appendChild(row);
   }
   view.appendChild(grouped);
-  view.appendChild(el('div',{class:'habit-meta',style:'text-align:center;margin-top:18px'},'Trend = last 3 months'));
+  view.appendChild(el('div',{class:'habit-meta',style:'text-align:center;margin-top:18px'},
+    'Trend dots = last 3 months · Strip = days of this month'));
+}
+
+function renderMonthHeatmap(active,today,y,m){
+  const card = el('div',{class:'heatmap-card'});
+
+  // Nav header
+  const nav = el('div',{class:'heatmap-header'});
+  const prev = el('button',{class:'heatmap-nav'});
+  prev.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="M15 18l-6-6 6-6"/></svg>';
+  prev.addEventListener('click',()=>{ const d=new Date(y,m-1,1); heatmapState.y=d.getFullYear(); heatmapState.m=d.getMonth(); render(); });
+  const next = el('button',{class:'heatmap-nav'});
+  next.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="M9 18l6-6-6-6"/></svg>';
+  next.addEventListener('click',()=>{ const d=new Date(y,m+1,1); heatmapState.y=d.getFullYear(); heatmapState.m=d.getMonth(); render(); });
+  const title = el('div',{class:'heatmap-title'},
+    new Date(y,m,1).toLocaleDateString(undefined,{month:'long',year:'numeric'}));
+  nav.appendChild(prev); nav.appendChild(title); nav.appendChild(next);
+  card.appendChild(nav);
+
+  // Grid
+  const grid = el('div',{class:'heatmap-grid'});
+  ['M','T','W','T','F','S','S'].forEach(d=>grid.appendChild(el('div',{class:'heatmap-dow'},d)));
+  const first = new Date(y,m,1);
+  const offset = (first.getDay()+6)%7;
+  for(let i=0;i<offset;i++) grid.appendChild(el('div',{class:'heatmap-day empty'}));
+
+  const dim = daysInMonth(y,m);
+  for(let d=1;d<=dim;d++){
+    const date = new Date(y,m,d);
+    let scheduled=0, done=0;
+    for(const h of active){
+      if(isScheduledOn(h,date)){
+        scheduled++;
+        if(getBit(loadMonth(h.id,y,m), d-1)===1) done++;
+      }
+    }
+    let level = 0;
+    if(scheduled>0 && done>0){
+      const r = done/scheduled;
+      level = done>=scheduled ? 4 : (r>=0.66 ? 3 : r>=0.33 ? 2 : 1);
+    }
+    const future = date>today;
+    const cell = el('div',{
+      class:'heatmap-day'+(future?' future':'')+(isSameDay(date,today)?' today':''),
+      'data-level': String(future ? 0 : level)
+    }, String(d));
+    grid.appendChild(cell);
+  }
+  card.appendChild(grid);
+
+  // Legend
+  const legend = el('div',{class:'heatmap-legend'});
+  legend.appendChild(el('span',{},'Less'));
+  for(let i=0;i<=4;i++){
+    legend.appendChild(el('div',{class:'heatmap-legend-box','data-level':String(i)}));
+  }
+  legend.appendChild(el('span',{},'More'));
+  card.appendChild(legend);
+
+  return card;
+}
+
+function renderHabitStrip(h,y,m,today){
+  const strip = el('div',{class:'habit-strip'});
+  const dim = daysInMonth(y,m);
+  const mask = loadMonth(h.id,y,m);
+  for(let d=1;d<=dim;d++){
+    const date = new Date(y,m,d);
+    const done = getBit(mask,d-1)===1;
+    const scheduled = isScheduledOn(h,date);
+    const future = date>today;
+    const box = el('div',{class:'strip-box'});
+    if(done && scheduled){
+      box.style.background = h.color;
+    } else if(!scheduled){
+      box.classList.add('off');
+    }
+    if(future) box.classList.add('future');
+    strip.appendChild(box);
+  }
+  return strip;
 }
 
 function renderSettings(view){
-  view.appendChild(el('div',{class:'section-header',style:'margin-top:8px'},'Data'));
+  view.appendChild(el('div',{class:'section-header',style:'margin-top:8px'},'Personalize'));
+  const gp = el('div',{class:'grouped'});
+  gp.appendChild(actionRow(
+    state.userName ? state.userName : 'Your Name',
+    state.userName ? 'Tap to change greeting name' : 'Get a personalized greeting',
+    openNameForm
+  ));
+  view.appendChild(gp);
+
+  view.appendChild(el('div',{class:'section-header'},'Data'));
   const g1 = el('div',{class:'grouped'});
   g1.appendChild(actionRow('Export data','Back up as JSON',exportData));
   g1.appendChild(actionRow('Import data','Restore from JSON',importData));
@@ -522,6 +637,35 @@ function actionRow(title,subtitle,onClick){
   row.innerHTML += '<svg viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="12" height="12" style="flex-shrink:0"><path d="M9 18l6-6-6-6"/></svg>';
   row.addEventListener('click',onClick);
   return row;
+}
+
+/* ---------- name form ---------- */
+function openNameForm(){
+  const c = document.getElementById('modal-content');
+  c.innerHTML='';
+
+  const header = el('div',{class:'sheet-header'});
+  const cancel = el('button',{class:'sheet-btn'},'Cancel');
+  cancel.addEventListener('click',hideModal);
+  const title = el('div',{class:'sheet-title'},'Your Name');
+  const saveBtn = el('button',{class:'sheet-btn primary'},'Save');
+  header.appendChild(cancel); header.appendChild(title); header.appendChild(saveBtn);
+  c.appendChild(header);
+
+  c.appendChild(el('label',{},'What should we call you?'));
+  const input = el('input',{type:'text',placeholder:'e.g. Ashutosh',value:state.userName||'',maxlength:'30'});
+  c.appendChild(input);
+  c.appendChild(el('div',{class:'habit-meta',style:'padding:10px 4px 0'},
+    'This name is only used to personalize your greeting. It never leaves your device.'));
+
+  saveBtn.addEventListener('click',()=>{
+    state.userName = input.value.trim();
+    saveMeta(); hideModal(); render();
+    showToast(state.userName ? `Hi, ${state.userName}! 👋` : 'Name cleared');
+  });
+
+  showModal();
+  setTimeout(()=>input.focus(),60);
 }
 
 /* ---------- calendar ---------- */
@@ -756,7 +900,8 @@ function importData(){
         for(const k of Object.keys(localStorage)){
           if(k===META_KEY || k.startsWith(DATA_PREFIX)) localStorage.removeItem(k);
         }
-        state = parsed.meta; saveMeta();
+        state = parsed.meta; if(typeof state.userName!=='string') state.userName='';
+        saveMeta();
         for(const [k,v] of Object.entries(parsed.data||{})) localStorage.setItem(k,v);
         render(); showToast('Import complete ✓');
       }catch(e){ alert('Import failed: '+e.message); }
@@ -791,7 +936,7 @@ function downloadIcon(){
     URL.revokeObjectURL(url);
     showToast('Icon downloaded — upload to repo root');
   };
-  img.onerror = ()=>{ URL.revokeObjectURL(url); alert('Could not generate icon. Convert icon.svg online to 180×180 PNG.'); };
+  img.onerror = ()=>{ URL.revokeObjectURL(url); alert('Could not generate icon.'); };
   img.src = url;
 }
 
