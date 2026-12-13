@@ -1,4 +1,4 @@
-const CACHE = 'habit-tracker-v7';
+const CACHE = 'habit-tracker-v8';
 const ASSETS = ['./','./index.html','./styles.css','./app.js','./manifest.json','./icon.svg','./icon-180.png'];
 
 self.addEventListener('install',(e)=>{
@@ -26,23 +26,19 @@ self.addEventListener('fetch',(e)=>{
     const cache = await caches.open(CACHE);
     const cached = await cache.match(e.request);
 
-    // Fire network request in parallel — update cache when it arrives.
     const networkPromise = fetch(e.request).then((resp)=>{
       if(resp && resp.ok) cache.put(e.request, resp.clone());
       return resp;
     }).catch(()=>null);
 
     if(cached){
-      // Serve from cache immediately; update in background.
       networkPromise.catch(()=>{});
       return cached;
     }
 
-    // Not cached: wait for network
     const resp = await networkPromise;
     if(resp) return resp;
 
-    // Offline & not cached — fall back to app shell for navigation
     if(e.request.mode === 'navigate') {
       const shell = await cache.match('./index.html');
       if(shell) return shell;

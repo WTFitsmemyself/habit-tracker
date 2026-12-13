@@ -3,11 +3,13 @@
 
 const META_KEY = 'ht:meta:v1';
 const DATA_PREFIX = 'ht:d:';
-const APP_VERSION = 2;
+const NOTE_PREFIX = 'ht:n:';
+const APP_VERSION = 3;
 const COLORS = ['#FF3B30','#FF9500','#FFCC00','#34C759','#00C7BE','#007AFF','#5856D6','#AF52DE','#FF2D55','#8E8E93'];
 const TYPE_LABELS = {
   daily:'Daily', weekdays:'Mon–Fri', weekend:'Weekends',
-  weekly:'1×/week', biweekly:'2×/week', triweekly:'3×/week', fortnightly:'Once/2 weeks'
+  weekly:'1×/week', biweekly:'2×/week', triweekly:'3×/week', fortnightly:'Once/2 weeks',
+  custom_week:'Custom (N/week)', specific_days:'Specific Days'
 };
 const TYPES = Object.keys(TYPE_LABELS);
 const QUOTA_RATE = { weekly:1, biweekly:2, triweekly:3 };
@@ -20,7 +22,7 @@ const HABIT_EMOJIS = [
   '💰','📈','🙏','☀️','🌙','❤️',
   '🔥','⭐','✨','🎓','🏆','🌍'
 ];
-const QUOTES = [
+const QUOTES = [ /* ...same as before... */ 
   "Small daily improvements are the key to staggering long-term results.",
   "We are what we repeatedly do. Excellence, then, is not an act, but a habit.",
   "You do not rise to the level of your goals. You fall to the level of your systems.",
@@ -63,7 +65,7 @@ const QUOTES = [
   "Do something today that your future self will thank you for."
 ];
 
-let state = { version: APP_VERSION, habits: [], userName: '', theme: 'system' };
+let state = { version: APP_VERSION, habits: [], userName: '', theme: 'system', weekStart: 1, lastBackupAt: null };
 let currentView = 'today';
 let showArchived = false;
 let calState = { habitId:null, y:0, m:0 };
@@ -80,8 +82,16 @@ function loadMeta(){
     if(!parsed || !Array.isArray(parsed.habits)) return;
     if(typeof parsed.userName !== 'string') parsed.userName = '';
     if(!['system','light','dark'].includes(parsed.theme)) parsed.theme = 'system';
+    if(![0,1].includes(parsed.weekStart)) parsed.weekStart = 1; // Default Monday
     parsed.habits = parsed.habits.map(migrateHabit).filter(Boolean);
-    state = { version: APP_VERSION, habits: parsed.habits, userName: parsed.userName, theme: parsed.theme };
+    state = { 
+      version: APP_VERSION, 
+      habits: parsed.habits, 
+      userName: parsed.userName, 
+      theme: parsed.theme,
+      weekStart: parsed.weekStart,
+      lastBackupAt: parsed.lastBackupAt || null
+    };
   }catch(e){ console.warn('meta load failed', e); }
 }
 function migrateHabit(h, i){
@@ -92,10 +102,13 @@ function migrateHabit(h, i){
   if(!h.color) h.color = COLORS[i % COLORS.length];
   if(!TYPE_LABELS[h.type]) h.type = 'daily';
   if(typeof h.icon !== 'string') h.icon = '';
+  if(typeof h.paused !== 'boolean') h.paused = false;
+  if(!h.startDate) h.startDate = new Date().toISOString().split('T')[0];
   return h;
 }
 function saveMeta(){ localStorage.setItem(META_KEY, JSON.stringify(state)); }
 function monthKey(id,y,m){ return `${DATA_PREFIX}${id}:${y}-${String(m+1).padStart(2,'0')}`; }
+function noteKey(id,dateStr){ return `${NOTE_PREFIX}${id}:${dateStr}`; }
 function loadMonth(id,y,m){
   const k = monthKey(id,y,m);
   if(_monthCache.has(k)) return _monthCache.get(k);
@@ -130,9 +143,7 @@ const getBit = (m,i) => (m>>>i)&1;
 const setBit = (m,i,v) => v ? ((m|(1<<i))>>>0) : ((m&~(1<<i))>>>0);
 function hexToRgba(hex, a){
   if(typeof hex !== 'string' || !/^#[0-9A-Fa-f]{6}$/.test(hex)) return `rgba(0,0,0,${a})`;
-  const r = parseInt(hex.slice(1,3),16);
-  const g = parseInt(hex.slice(3,5),16);
-  const b = parseInt(hex.slice(5,7),16);
+  const r = parseInt(hex.slice(1,3),16), g = parseInt(hex.slice(3,5),16), b = parseInt(hex.slice(5,7),16);
   return `rgba(${r},${g},${b},${a})`;
 }
 
@@ -140,38 +151,36 @@ function hexToRgba(hex, a){
 const daysInMonth = (y,m) => new Date(y,m+1,0).getDate();
 function todayDate(){ const d=new Date(); d.setHours(0,0,0,0); return d; }
 function dayKey(d){ return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; }
+function dateToYMD(d){ return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
 const isSameDay = (a,b) => a.getFullYear()===b.getFullYear() && a.getMonth()===b.getMonth() && a.getDate()===b.getDate();
-function getMonday(date){
+
+function getWeekStart(date){
   const d = new Date(date); d.setHours(0,0,0,0);
   const wd = d.getDay();
-  d.setDate(d.getDate() + (wd===0 ? -6 : 1-wd));
+  const start = state.weekStart; // 0 = Sun, 1 = Mon
+  const diff = (wd < start) ? wd + 7 - start : wd - start;
+  d.setDate(d.getDate() - diff);
   return d;
 }
+
 function greetingBase(){
   const h = new Date().getHours();
-  if(h<5) return 'Good night';
-  if(h<12) return 'Good morning';
-  if(h<17) return 'Good afternoon';
-  if(h<21) return 'Good evening';
+  if(h<5) return 'Good night'; if(h<12) return 'Good morning';
+  if(h<17) return 'Good afternoon'; if(h<21) return 'Good evening';
   return 'Good night';
 }
 function greetingEmoji(){
   const h = new Date().getHours();
-  if(h<5) return '🌙';
-  if(h<12) return '☀️';
-  if(h<17) return '🌤️';
-  if(h<21) return '🌆';
+  if(h<5) return '🌙'; if(h<12) return '☀️';
+  if(h<17) return '🌤️'; if(h<21) return '🌆';
   return '🌙';
 }
 function heroGreeting(){
-  const base = greetingBase();
-  const emoji = greetingEmoji();
-  const name = (state.userName || '').trim();
+  const base = greetingBase(), emoji = greetingEmoji(), name = (state.userName || '').trim();
   return name ? `${base}, ${name} ${emoji}` : `${base} ${emoji}`;
 }
 function dailyQuote(){
-  const today = new Date();
-  const start = new Date(today.getFullYear(),0,0);
+  const today = new Date(), start = new Date(today.getFullYear(),0,0);
   const dayOfYear = Math.floor((today - start) / 86400000);
   return QUOTES[dayOfYear % QUOTES.length];
 }
@@ -181,31 +190,60 @@ function formatDateLong(){
 
 /* ---------- schedule ---------- */
 function isScheduledOn(h,date){
+  const hDate = new Date(h.startDate + 'T00:00:00'); // local midnight
+  if (date < hDate || h.paused) return false;
+
   const wd = date.getDay();
   if(h.type==='weekdays') return wd>=1 && wd<=5;
   if(h.type==='weekend')  return wd===0 || wd===6;
+  if(h.type==='specific_days') return (h.specificDays || []).includes(wd);
   return true;
 }
 function expectedForMonth(h,y,m,today){
   const dim = daysInMonth(y,m);
   const isCurrent = today && today.getFullYear()===y && today.getMonth()===m;
   const elapsed = isCurrent ? today.getDate() : dim;
+  
+  // Start date clamp
+  const hDate = new Date(h.startDate + 'T00:00:00');
+  if (h.paused || (new Date(y,m,dim) < hDate)) return 0;
+
+  let count = 0;
+  for(let d=1;d<=elapsed;d++){
+    const date = new Date(y,m,d);
+    if (date < hDate) continue;
+    if(isScheduledOn(h,date)) count++;
+  }
+
+  if (['daily','weekdays','weekend','specific_days'].includes(h.type)) return count;
+  
+  // Quota types
+  let weeks = Math.floor(elapsed/7);
+  if(weeks === 0 && hDate.getMonth() === m) weeks = 1; // partial week
+  
   switch(h.type){
-    case 'daily': return elapsed;
-    case 'weekdays': { let c=0; for(let d=1;d<=elapsed;d++){const w=new Date(y,m,d).getDay(); if(w>=1&&w<=5)c++;} return c; }
-    case 'weekend':  { let c=0; for(let d=1;d<=elapsed;d++){const w=new Date(y,m,d).getDay(); if(w===0||w===6)c++;} return c; }
-    case 'weekly':    return Math.max(1, Math.floor(elapsed/7));
-    case 'biweekly':  return Math.max(1, Math.floor(elapsed/7)) * 2;
-    case 'triweekly': return Math.max(1, Math.floor(elapsed/7)) * 3;
+    case 'weekly':    return Math.max(1, weeks);
+    case 'biweekly':  return Math.max(1, weeks) * 2;
+    case 'triweekly': return Math.max(1, weeks) * 3;
+    case 'custom_week': return Math.max(1, weeks) * (h.customTarget || 1);
     case 'fortnightly': return Math.max(1, Math.floor(elapsed/14));
-    default: return 0;
+    default: return count;
   }
 }
 function expectedForWeek(h,weekStart){
+  if (h.paused) return 0;
+  const hDate = new Date(h.startDate + 'T00:00:00');
+  const weekEnd = new Date(weekStart); weekEnd.setDate(weekEnd.getDate()+6);
+  if (weekEnd < hDate) return 0;
+
   if(h.type==='daily') return 7;
   if(h.type==='weekdays') return 5;
   if(h.type==='weekend') return 2;
-  if(QUOTA_RATE[h.type]) return QUOTA_RATE[h.type];
+  if(h.type==='specific_days') return (h.specificDays||[]).length;
+  if(h.type==='weekly') return 1;
+  if(h.type==='biweekly') return 2;
+  if(h.type==='triweekly') return 3;
+  if(h.type==='custom_week') return h.customTarget || 1;
   if(h.type==='fortnightly'){
     const epochMonday = new Date(1970,0,5);
     const weeks = Math.floor((weekStart-epochMonday)/(7*24*3600*1000));
@@ -242,48 +280,56 @@ function statusFor(c,e){
 function pctFor(c,e){ if(e<=0) return null; return Math.round(Math.min(100,(c/e)*100)); }
 
 function computeStreaks(h,today){
-  if(h.type==='daily' || h.type==='weekdays' || h.type==='weekend'){
+  if (h.paused) return { current: 0, best: 0 };
+  const hDate = new Date(h.startDate + 'T00:00:00');
+
+  if(['daily', 'weekdays', 'weekend', 'specific_days'].includes(h.type)){
     let current=0;
     let d=new Date(today);
-    const todayMask = loadMonth(h.id,d.getFullYear(),d.getMonth());
-    const todayDone = getBit(todayMask,d.getDate()-1)===1;
-    if(isScheduledOn(h,d) && !todayDone) d.setDate(d.getDate()-1);
-    for(let i=0;i<400;i++){
-      const y=d.getFullYear(),m=d.getMonth(),idx=d.getDate()-1;
-      const done = getBit(loadMonth(h.id,y,m),idx)===1;
-      if(isScheduledOn(h,d)){ if(done) current++; else break; }
+    if(isScheduledOn(h,d) && getBit(loadMonth(h.id,d.getFullYear(),d.getMonth()), d.getDate()-1) !== 1) {
       d.setDate(d.getDate()-1);
     }
-    let best=0,run=0;
-    let s=new Date(today); s.setDate(s.getDate()-400);
-    for(let i=0;i<400;i++){
-      const y=s.getFullYear(),m=s.getMonth(),idx=s.getDate()-1;
-      const done = getBit(loadMonth(h.id,y,m),idx)===1;
-      if(isScheduledOn(h,s)){ if(done){run++; if(run>best) best=run;} else run=0; }
+    while(d >= hDate){
+      if(isScheduledOn(h,d)){
+        if(getBit(loadMonth(h.id,d.getFullYear(),d.getMonth()),d.getDate()-1)===1) current++;
+        else break;
+      }
+      d.setDate(d.getDate()-1);
+    }
+    let best=0, run=0;
+    let s = new Date(hDate);
+    while(s <= today){
+      if(isScheduledOn(h,s)){
+        if(getBit(loadMonth(h.id,s.getFullYear(),s.getMonth()),s.getDate()-1)===1){
+          run++; if(run>best) best=run;
+        } else run=0;
+      }
       s.setDate(s.getDate()+1);
     }
     return { current, best };
   }
-  // Quota / fortnightly: consecutive weeks meeting target
-  const weekStart = getMonday(today);
+
+  // Quota types
+  const weekStart = getWeekStart(today);
   let current = 0;
   const curTarget = expectedForWeek(h, weekStart);
   const curDone = countDoneInRange(h, weekStart, today);
   if(curTarget > 0 && curDone >= curTarget) current++;
+  
   let d = new Date(weekStart);
   d.setDate(d.getDate() - 7);
-  for(let i=0;i<52;i++){
+  while(d >= hDate){
     const t = expectedForWeek(h, d);
     if(t === 0){ d.setDate(d.getDate()-7); continue; }
     const weekEnd = new Date(d); weekEnd.setDate(weekEnd.getDate()+6);
-    const done = countDoneInRange(h, d, weekEnd);
-    if(done >= t) current++;
+    if(countDoneInRange(h, d, weekEnd) >= t) current++;
     else break;
     d.setDate(d.getDate()-7);
   }
+  
   let best = current, run = 0;
-  let s = new Date(weekStart);
-  s.setDate(s.getDate() - 52*7);
+  let s = new Date(hDate);
+  s = getWeekStart(s);
   let w = new Date(s);
   while(w <= weekStart){
     const t = expectedForWeek(h, w);
@@ -291,9 +337,9 @@ function computeStreaks(h,today){
       const weekEnd = new Date(w); weekEnd.setDate(weekEnd.getDate()+6);
       const isCurrentWeek = weekStart.getTime() === w.getTime();
       const endClamped = isCurrentWeek ? today : weekEnd;
-      const done = countDoneInRange(h, w, endClamped);
-      if(done >= t){ run++; if(run>best) best=run; }
-      else if(!isCurrentWeek) run = 0;
+      if(countDoneInRange(h, w, endClamped) >= t){
+        run++; if(run>best) best=run;
+      } else if(!isCurrentWeek) run = 0;
     }
     w.setDate(w.getDate() + 7);
   }
@@ -316,24 +362,25 @@ function el(tag,attrs={},...kids){
   }
   return e;
 }
-function btn(tag,attrs={},...kids){
-  // Creates a <button type="button"> and forwards the same attrs
-  return el(tag,{type:'button',...attrs},...kids);
-}
 function showModal(){ const m=document.getElementById('modal'); m.classList.remove('hidden'); m.setAttribute('aria-hidden','false'); }
 function hideModal(){ const m=document.getElementById('modal'); m.classList.add('hidden'); m.setAttribute('aria-hidden','true'); }
 const CHECK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg>';
 
-function showToast(message){
+function showToast(message, actionLabel, actionCb){
   const existing = document.querySelector('.toast');
   if(existing) existing.remove();
   const t = el('div',{class:'toast',role:'status','aria-live':'polite'}, message);
+  if (actionLabel && actionCb) {
+    const btn = el('button', {class:'toast-action', type:'button'}, actionLabel);
+    btn.addEventListener('click', () => { actionCb(); t.remove(); });
+    t.appendChild(btn);
+  }
   document.body.appendChild(t);
   requestAnimationFrame(()=>{ requestAnimationFrame(()=>t.classList.add('show')); });
   setTimeout(()=>{
     t.classList.remove('show');
     setTimeout(()=>t.remove(), 320);
-  }, 2200);
+  }, 4000);
 }
 function haptic(ms=10){ if(navigator.vibrate) navigator.vibrate(ms); }
 
@@ -344,38 +391,28 @@ function avatarInitial(name){
   return first ? first[0].toUpperCase() : trimmed[0];
 }
 function avatarContent(h){ return h.icon ? h.icon : avatarInitial(h.name); }
-function avatarStyle(h){
-  return h.icon ? `background:${hexToRgba(h.color, 0.20)}` : `background:${h.color}`;
-}
+function avatarStyle(h){ return h.icon ? `background:${hexToRgba(h.color, 0.20)}` : `background:${h.color}`; }
 function makeAvatar(h, small){
   const cls = 'habit-avatar'+(small?' sm':'')+(h.icon?' has-icon':'');
   return el('div',{class:cls,style:avatarStyle(h),'aria-hidden':'true'}, avatarContent(h));
 }
-
 function onKeyActivate(handler){
-  return (e) => {
-    if(e.key === 'Enter' || e.key === ' '){
-      e.preventDefault();
-      handler(e);
-    }
-  };
+  return (e) => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); handler(e); } };
 }
 
 /* ---------- views ---------- */
 function render(){
   _monthCache = new Map();
-  const today = todayDate();
-  _lastDayKey = dayKey(today);
+  _lastDayKey = dayKey(todayDate());
 
   const view=document.getElementById('view');
   view.innerHTML='';
   if(currentView==='today') renderToday(view);
   else if(currentView==='stats') renderStats(view);
   else renderSettings(view);
-  document.getElementById('viewTitle').textContent =
-    currentView==='today' ? 'Today' : currentView==='stats' ? 'Stats' : 'Settings';
-  document.querySelectorAll('#tabs .tab').forEach(t =>
-    t.classList.toggle('active', t.dataset.view===currentView));
+  
+  document.getElementById('viewTitle').textContent = currentView==='today' ? 'Today' : currentView==='stats' ? 'Stats' : 'Settings';
+  document.querySelectorAll('#tabs .tab').forEach(t => t.classList.toggle('active', t.dataset.view===currentView));
   document.getElementById('btnAdd').style.display = currentView==='today' ? '' : 'none';
 }
 
@@ -440,7 +477,7 @@ function renderHero(doneCount, totalCount, isEmpty){
 }
 
 function renderWeekRing(active,today){
-  const weekStart = getMonday(today);
+  const weekStart = getWeekStart(today);
   let done=0, target=0;
   for(const h of active){
     target += expectedForWeek(h,weekStart);
@@ -488,12 +525,7 @@ function renderHabitRow(h,today,y,m){
   const scheduledToday = isScheduledOn(h,today) && !h.archived;
   const label = h.name;
 
-  const row = el('div',{
-    class:'grouped-row',
-    role:'button',
-    tabindex:'0',
-    'aria-label':`Open calendar for ${label}`
-  });
+  const row = el('div',{class:'grouped-row',role:'button',tabindex:'0','aria-label':`Open calendar for ${label}`});
   row.appendChild(makeAvatar(h,false));
 
   const main = el('div',{class:'habit-main'});
@@ -503,14 +535,14 @@ function renderHabitRow(h,today,y,m){
     ? `${TYPE_LABELS[h.type]} · ${completed} done`
     : `${TYPE_LABELS[h.type]} · ${completed}/${expected}`;
   if(h.archived) meta.appendChild(el('span',{class:'pill neutral',style:'margin-left:8px'},'archived'));
+  if(h.paused) meta.appendChild(el('span',{class:'pill amber',style:'margin-left:8px'},'paused'));
   main.appendChild(meta);
   row.appendChild(main);
 
   if(pct!=null && st!=='neutral') row.appendChild(el('span',{class:'pill '+st},pct+'%'));
 
   const toggle = el('button',{
-    type:'button',
-    class:'check'+(doneToday?' on':''),
+    type:'button', class:'check'+(doneToday?' on':''),
     style: doneToday ? `background:${h.color};border-color:${h.color}` : `border-color:${h.color}`,
     disabled: !scheduledToday,
     'aria-label': doneToday ? `Mark ${label} as not done today` : `Mark ${label} as done today`,
@@ -535,10 +567,7 @@ function renderStats(view){
     view.appendChild(empty);
     return;
   }
-  if(!heatmapState.y){
-    heatmapState.y = today.getFullYear();
-    heatmapState.m = today.getMonth();
-  }
+  if(!heatmapState.y){ heatmapState.y = today.getFullYear(); heatmapState.m = today.getMonth(); }
   const y = heatmapState.y, m = heatmapState.m;
 
   const counts = {green:0,amber:0,red:0,neutral:0};
@@ -548,16 +577,13 @@ function renderStats(view){
   }
   const summary = el('div',{class:'ring-card'});
   const st = el('div',{class:'ring-text'});
-  st.appendChild(el('div',{class:'ring-title'},
-    new Date(y,m,1).toLocaleDateString(undefined,{month:'long',year:'numeric'})));
+  st.appendChild(el('div',{class:'ring-title'},new Date(y,m,1).toLocaleDateString(undefined,{month:'long',year:'numeric'})));
   const chips = el('div',{style:'display:flex;gap:8px;margin-top:8px;flex-wrap:wrap'});
   if(counts.green) chips.appendChild(el('span',{class:'pill green'},`${counts.green} on track`));
   if(counts.amber) chips.appendChild(el('span',{class:'pill amber'},`${counts.amber} amber`));
   if(counts.red)   chips.appendChild(el('span',{class:'pill red'},`${counts.red} red`));
   if(counts.neutral) chips.appendChild(el('span',{class:'pill neutral'},`${counts.neutral} n/a`));
-  st.appendChild(chips);
-  summary.appendChild(st);
-  view.appendChild(summary);
+  st.appendChild(chips); summary.appendChild(st); view.appendChild(summary);
 
   view.appendChild(renderMonthHeatmap(active, today, y, m));
 
@@ -581,18 +607,14 @@ function renderStats(view){
     const trend = el('div',{class:'trend'});
     for(let i=2;i>=0;i--){
       const d=new Date(y,m-i,1);
-      const s2=statusFor(completedInMonth(h,d.getFullYear(),d.getMonth()),
-        expectedForMonth(h,d.getFullYear(),d.getMonth(),today));
+      const s2=statusFor(completedInMonth(h,d.getFullYear(),d.getMonth()), expectedForMonth(h,d.getFullYear(),d.getMonth(),today));
       trend.appendChild(el('span',{class:s2}));
     }
-    topLine.appendChild(trend);
-    row.appendChild(topLine);
-    row.appendChild(renderHabitStrip(h,y,m,today));
+    topLine.appendChild(trend); row.appendChild(topLine); row.appendChild(renderHabitStrip(h,y,m,today));
     grouped.appendChild(row);
   }
   view.appendChild(grouped);
-  view.appendChild(el('div',{class:'habit-meta',style:'text-align:center;margin-top:18px'},
-    'Trend dots = last 3 months · Strip = days of this month'));
+  view.appendChild(el('div',{class:'habit-meta',style:'text-align:center;margin-top:18px'},'Trend dots = last 3 months · Strip = days of this month'));
 }
 
 function renderMonthHeatmap(active,today,y,m){
@@ -605,38 +627,34 @@ function renderMonthHeatmap(active,today,y,m){
   next.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="M9 18l6-6-6-6"/></svg>';
   next.addEventListener('click',()=>{ const d=new Date(y,m+1,1); heatmapState.y=d.getFullYear(); heatmapState.m=d.getMonth(); render(); });
   const title = el('div',{class:'heatmap-title'},new Date(y,m,1).toLocaleDateString(undefined,{month:'long',year:'numeric'}));
-  nav.appendChild(prev); nav.appendChild(title); nav.appendChild(next);
-  card.appendChild(nav);
+  nav.appendChild(prev); nav.appendChild(title); nav.appendChild(next); card.appendChild(nav);
 
   const grid = el('div',{class:'heatmap-grid'});
-  ['M','T','W','T','F','S','S'].forEach(d=>grid.appendChild(el('div',{class:'heatmap-dow'},d)));
+  const dows = state.weekStart === 1 ? ['M','T','W','T','F','S','S'] : ['S','M','T','W','T','F','S'];
+  dows.forEach(d=>grid.appendChild(el('div',{class:'heatmap-dow'},d)));
   const first = new Date(y,m,1);
-  const offset = (first.getDay()+6)%7;
+  let offset = first.getDay() - state.weekStart;
+  if (offset < 0) offset += 7;
   for(let i=0;i<offset;i++) grid.appendChild(el('div',{class:'heatmap-day empty'}));
+  
   const dim = daysInMonth(y,m);
   for(let d=1;d<=dim;d++){
     const date = new Date(y,m,d);
     let scheduled=0, done=0;
     for(const h of active){
       if(isScheduledOn(h,date)){
-        scheduled++;
-        if(getBit(loadMonth(h.id,y,m), d-1)===1) done++;
+        scheduled++; if(getBit(loadMonth(h.id,y,m), d-1)===1) done++;
       }
     }
     let level = 0;
-    if(scheduled>0 && done>0){
-      const r = done/scheduled;
-      level = done>=scheduled ? 4 : (r>=0.66 ? 3 : r>=0.33 ? 2 : 1);
-    }
+    if(scheduled>0 && done>0){ const r = done/scheduled; level = done>=scheduled ? 4 : (r>=0.66 ? 3 : r>=0.33 ? 2 : 1); }
     const future = date>today;
     grid.appendChild(el('div',{
       class:'heatmap-day'+(future?' future':'')+(isSameDay(date,today)?' today':''),
-      'data-level': String(future ? 0 : level),
-      'aria-label': `${date.toDateString()}: ${done} of ${scheduled} done`
+      'data-level': String(future ? 0 : level), 'aria-label': `${date.toDateString()}: ${done} of ${scheduled} done`
     }, String(d)));
   }
   card.appendChild(grid);
-
   const legend = el('div',{class:'heatmap-legend'});
   legend.appendChild(el('span',{},'Less'));
   for(let i=0;i<=4;i++) legend.appendChild(el('div',{class:'heatmap-legend-box','data-level':String(i)}));
@@ -666,15 +684,28 @@ function renderHabitStrip(h,y,m,today){
 function renderSettings(view){
   view.appendChild(el('div',{class:'section-header',style:'margin-top:8px'},'Personalize'));
   const gp = el('div',{class:'grouped'});
-  gp.appendChild(actionRow(state.userName || 'Your Name',
-    state.userName ? 'Tap to change greeting name' : 'Get a personalized greeting', openNameForm));
+  gp.appendChild(actionRow(state.userName || 'Your Name', state.userName ? 'Tap to change greeting name' : 'Get a personalized greeting', openNameForm));
+  
   const themeLabel = {system:'Match system', light:'Light', dark:'Dark'}[state.theme||'system'];
   gp.appendChild(actionRow('Appearance', themeLabel, openThemePicker));
+  
+  const weekLabel = state.weekStart === 1 ? 'Monday' : 'Sunday';
+  gp.appendChild(actionRow('Week starts on', weekLabel, openWeekStartPicker));
   view.appendChild(gp);
 
-  view.appendChild(el('div',{class:'section-header'},'Data'));
+  view.appendChild(el('div',{class:'section-header'},'Data & Backup'));
   const g1 = el('div',{class:'grouped'});
-  g1.appendChild(actionRow('Export data','Back up as JSON',exportData));
+  
+  let backupLabel = 'Never';
+  if(state.lastBackupAt) {
+    const days = Math.floor((Date.now() - state.lastBackupAt) / 86400000);
+    backupLabel = days === 0 ? 'Today' : days === 1 ? 'Yesterday' : `${days} days ago`;
+  }
+  const backupSub = (!state.lastBackupAt || (Date.now() - state.lastBackupAt) > 7*86400000) 
+    ? '⚠️ Nudge: Backup recommended' 
+    : 'Last backup: ' + backupLabel;
+    
+  g1.appendChild(actionRow('Export data', backupSub, exportData));
   g1.appendChild(actionRow('Import data','Restore from JSON',importData));
   view.appendChild(g1);
 
@@ -691,20 +722,16 @@ function renderSettings(view){
       showToast(ok ? 'Data is now persistent ✓' : 'Request denied — try again later');
     } else showToast('Not supported on this browser');
   }));
-  if(navigator.storage && navigator.storage.estimate){
-    navigator.storage.estimate().then(({usage})=>{
-      const row = el('div',{class:'grouped-row no-press',style:'cursor:default'});
-      const mm = el('div',{class:'habit-main'});
-      mm.appendChild(el('div',{class:'habit-name'},'Storage used'));
-      row.appendChild(mm);
-      row.appendChild(el('div',{class:'habit-meta'},`${((usage||0)/1024).toFixed(1)} KB`));
-      g3.appendChild(row);
-    }).catch(()=>{});
-  }
   view.appendChild(g3);
 
-  view.appendChild(el('div',{class:'habit-meta',style:'text-align:center;padding:28px 20px 8px'},
-    `Version ${APP_VERSION} · Data stays on this device`));
+  view.appendChild(el('div',{class:'section-header'},'Cloud Sync (Coming Soon)'));
+  const g4 = el('div',{class:'grouped'});
+  g4.appendChild(actionRow('Encrypted Sync', 'Optional WebDAV / File sync', () => {
+    alert("Encrypted sync requires giving up the 'no server' guarantee. This will be added in a future update as an opt-in feature.");
+  }));
+  view.appendChild(g4);
+
+  view.appendChild(el('div',{class:'habit-meta',style:'text-align:center;padding:28px 20px 8px'},`Version ${APP_VERSION} · Data stays on this device`));
 }
 
 function actionRow(title,subtitle,onClick){
@@ -719,7 +746,38 @@ function actionRow(title,subtitle,onClick){
   return row;
 }
 
-/* ---------- theme picker ---------- */
+/* ---------- pickers ---------- */
+function openWeekStartPicker(){
+  const c = document.getElementById('modal-content');
+  c.innerHTML = '';
+  const header = el('div',{class:'sheet-header'});
+  const cancel = el('button',{class:'sheet-btn',type:'button'},'Cancel');
+  cancel.addEventListener('click', hideModal);
+  const title = el('div',{class:'sheet-title'},'Week starts on');
+  const done = el('button',{class:'sheet-btn primary',type:'button'},'Done');
+  done.addEventListener('click', hideModal);
+  header.appendChild(cancel); header.appendChild(title); header.appendChild(done);
+  c.appendChild(header);
+
+  const opts = [
+    {value:1, label:'Monday'},
+    {value:0, label:'Sunday'}
+  ];
+  const g = el('div',{class:'grouped',style:'margin:0'});
+  for(const o of opts){
+    const row = el('div',{class:'grouped-row',role:'button',tabindex:'0'});
+    const main = el('div',{class:'habit-main'});
+    main.appendChild(el('div',{class:'habit-name'}, o.label));
+    row.appendChild(main);
+    if(state.weekStart===o.value) row.appendChild(el('span',{style:'color:var(--blue);font-weight:700;font-size:18px','aria-hidden':'true'}, '✓'));
+    const pick = ()=>{ state.weekStart = o.value; saveMeta(); hideModal(); render(); showToast(`Week starts on ${o.label}`); };
+    row.addEventListener('click', pick);
+    row.addEventListener('keydown', onKeyActivate(pick));
+    g.appendChild(row);
+  }
+  c.appendChild(g); showModal();
+}
+
 function openThemePicker(){
   const c = document.getElementById('modal-content');
   c.innerHTML = '';
@@ -739,24 +797,20 @@ function openThemePicker(){
   ];
   const g = el('div',{class:'grouped',style:'margin:0'});
   for(const o of opts){
-    const row = el('div',{class:'grouped-row',role:'button',tabindex:'0','aria-label':o.label});
+    const row = el('div',{class:'grouped-row',role:'button',tabindex:'0'});
     const main = el('div',{class:'habit-main'});
     main.appendChild(el('div',{class:'habit-name'}, o.label));
     main.appendChild(el('div',{class:'habit-meta'}, o.sub));
     row.appendChild(main);
-    if((state.theme||'system')===o.value){
-      row.appendChild(el('span',{style:'color:var(--blue);font-weight:700;font-size:18px','aria-hidden':'true'}, '✓'));
-    }
+    if((state.theme||'system')===o.value) row.appendChild(el('span',{style:'color:var(--blue);font-weight:700;font-size:18px','aria-hidden':'true'}, '✓'));
     const pick = ()=>{ applyTheme(o.value); hideModal(); render(); showToast(`Appearance: ${o.label}`); };
     row.addEventListener('click', pick);
     row.addEventListener('keydown', onKeyActivate(pick));
     g.appendChild(row);
   }
-  c.appendChild(g);
-  showModal();
+  c.appendChild(g); showModal();
 }
 
-/* ---------- name form ---------- */
 function openNameForm(){
   const c = document.getElementById('modal-content');
   c.innerHTML='';
@@ -771,16 +825,12 @@ function openNameForm(){
   c.appendChild(el('label',{for:'nameInput'},'What should we call you?'));
   const input = el('input',{id:'nameInput',type:'text',placeholder:'Your name',value:state.userName||'',maxlength:'30'});
   c.appendChild(input);
-  c.appendChild(el('div',{class:'habit-meta',style:'padding:10px 4px 0'},
-    'This name is only used to personalize your greeting. It never leaves your device.'));
-
   saveBtn.addEventListener('click',()=>{
     state.userName = input.value.trim();
     saveMeta(); hideModal(); render();
     showToast(state.userName ? `Hi, ${state.userName}! 👋` : 'Name cleared');
   });
-  showModal();
-  setTimeout(()=>input.focus(),60);
+  showModal(); setTimeout(()=>input.focus(),60);
 }
 
 /* ---------- calendar ---------- */
@@ -789,8 +839,7 @@ function openCalendar(habitId,y,m){
   if(!h) return;
   if(y==null){ const t=todayDate(); y=t.getFullYear(); m=t.getMonth(); }
   calState = { habitId, y, m };
-  renderCalendar();
-  showModal();
+  renderCalendar(); showModal();
 }
 
 function renderCalendar(){
@@ -825,44 +874,49 @@ function renderCalendar(){
   const next = el('button',{class:'icon-btn',type:'button','aria-label':'Next month'});
   next.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>';
   next.addEventListener('click',()=>{ const d=new Date(y,m+1,1); calState.y=d.getFullYear(); calState.m=d.getMonth(); renderCalendar(); });
-  const label = el('div',{style:'flex:1;text-align:center;font-weight:600'},
-    new Date(y,m,1).toLocaleDateString(undefined,{month:'long',year:'numeric'}));
-  nav.appendChild(prev); nav.appendChild(label); nav.appendChild(next);
-  c.appendChild(nav);
+  const label = el('div',{style:'flex:1;text-align:center;font-weight:600'}, new Date(y,m,1).toLocaleDateString(undefined,{month:'long',year:'numeric'}));
+  nav.appendChild(prev); nav.appendChild(label); nav.appendChild(next); c.appendChild(nav);
 
   const meta = el('div',{class:'habit-meta',style:'text-align:center;margin-top:10px'});
   meta.textContent = expected>0 ? `${completed} of ${expected} expected this month` : `${completed} done this month`;
   if(pct!=null) meta.appendChild(el('span',{class:'pill '+st,style:'margin-left:8px'},pct+'%'));
   c.appendChild(meta);
-  if(streaks){
-    c.appendChild(el('div',{class:'habit-meta',style:'text-align:center;margin-top:4px'},
-      `Current streak ${streaks.current} · Best ${streaks.best}`));
-  }
+  if(streaks) c.appendChild(el('div',{class:'habit-meta',style:'text-align:center;margin-top:4px'},`Current streak ${streaks.current} · Best ${streaks.best}`));
 
   const grid = el('div',{class:'cal'});
-  ['M','T','W','T','F','S','S'].forEach(d=>grid.appendChild(el('div',{class:'dow'},d)));
+  const dows = state.weekStart === 1 ? ['M','T','W','T','F','S','S'] : ['S','M','T','W','T','F','S'];
+  dows.forEach(d=>grid.appendChild(el('div',{class:'dow'},d)));
+  
   const first = new Date(y,m,1);
-  const offset = (first.getDay()+6)%7;
+  let offset = first.getDay() - state.weekStart;
+  if (offset < 0) offset += 7;
   for(let i=0;i<offset;i++) grid.appendChild(el('div',{class:'day empty'}));
+  
   const dim = daysInMonth(y,m);
+  const hDate = new Date(h.startDate + 'T00:00:00');
+  
   for(let d=1;d<=dim;d++){
     const idx=d-1;
     const done = getBit(mask,idx)===1;
     const date = new Date(y,m,d);
     const future = date>today;
     const scheduled = isScheduledOn(h,date);
-    const cls = 'day'+(done?' done':'')+(future?' future':'')+(!scheduled?' off':'')+(isSameDay(date,today)?' today':'');
+    const beforeStart = date < hDate;
+    
+    const hasNote = !!localStorage.getItem(noteKey(h.id, dateToYMD(date)));
+    const cls = 'day'+(done?' done':'')+(future?' future':'')+(!scheduled?' off':'')+(isSameDay(date,today)?' today':'')+(hasNote?' has-note':'');
+    
     const cell = el('div',{
-      class:cls,style: done?`background:${h.color}`:'',
+      class:cls, style: done?`background:${h.color}`:'',
       role: (!future && scheduled) ? 'button' : null,
       tabindex: (!future && scheduled) ? '0' : null,
-      'aria-label': `${date.toDateString()}: ${done?'done':'not done'}${!scheduled?' (not scheduled)':''}`
+      'aria-label': `${date.toDateString()}: ${beforeStart ? 'before start' : done?'done':'not done'}${!scheduled?' (not scheduled)':''}`
     },String(d));
+    
     if(!future && scheduled){
       const toggle = ()=>{
         const nm = setBit(mask,idx,done?0:1);
-        saveMonth(h.id,y,m,nm);
-        haptic(8); renderCalendar(); render();
+        saveMonth(h.id,y,m,nm); haptic(8); renderCalendar(); render();
       };
       cell.addEventListener('click',toggle);
       cell.addEventListener('keydown', onKeyActivate(toggle));
@@ -870,15 +924,36 @@ function renderCalendar(){
     grid.appendChild(cell);
   }
   c.appendChild(grid);
+
+  // Notes UI
+  c.appendChild(el('div',{class:'section-header',style:'margin-top:20px'},'Daily Note'));
+  const noteDate = new Date(y,m,Math.min(today.getDate(), dim));
+  const dateStr = dateToYMD(noteDate);
+  c.appendChild(el('div',{class:'habit-meta',style:'margin-bottom:8px'},`Note for ${noteDate.toDateString()}`));
+  
+  const noteVal = localStorage.getItem(noteKey(h.id, dateStr)) || '';
+  const textarea = el('textarea', {rows:'2', placeholder:'How did it go? Any blockers?', style:'resize:none'}, noteVal);
+  const saveNoteBtn = el('button', {class:'btn secondary', type:'button', style:'margin-top:10px; padding:10px'}, 'Save Note');
+  saveNoteBtn.addEventListener('click', () => {
+    const v = textarea.value.trim();
+    if (v) localStorage.setItem(noteKey(h.id, dateStr), v);
+    else localStorage.removeItem(noteKey(h.id, dateStr));
+    showToast('Note saved');
+    renderCalendar(); render();
+  });
+  c.appendChild(textarea);
+  c.appendChild(saveNoteBtn);
 }
 
 /* ---------- habit form ---------- */
 function openHabitForm(habit){
   const isEdit = !!habit;
-  const draft = habit ? {...habit} : {
+  const draft = habit ? {...habit, specificDays: habit.specificDays ? [...habit.specificDays] : []} : {
     id:(crypto.randomUUID?crypto.randomUUID():'h'+Date.now().toString(36)+Math.random().toString(36).slice(2)),
     name:'', color:COLORS[state.habits.length%COLORS.length], type:'daily',
-    order: state.habits.reduce((mx,h)=>Math.max(mx,h.order),-1)+1, archived:false, icon:''
+    order: state.habits.reduce((mx,h)=>Math.max(mx,h.order),-1)+1, archived:false, icon:'',
+    startDate: new Date().toISOString().split('T')[0], paused: false,
+    customTarget: 4, specificDays: [1,3,5]
   };
 
   const c = document.getElementById('modal-content');
@@ -895,32 +970,63 @@ function openHabitForm(habit){
   const nameInput = el('input',{id:'habitName',type:'text',placeholder:'e.g. Gym, Read, Meditate',value:draft.name,maxlength:'40'});
   c.appendChild(nameInput);
 
+  c.appendChild(el('label',{for:'habitStart'},'Start Date'));
+  const startInput = el('input',{id:'habitStart',type:'date',value:draft.startDate});
+  c.appendChild(startInput);
+
+  c.appendChild(el('label',{},'Schedule'));
+  const select = el('select',{id:'habitSchedule'});
+  for(const t of TYPES){
+    const opt = el('option',{value:t},TYPE_LABELS[t]);
+    if(draft.type===t) opt.selected = true;
+    select.appendChild(opt);
+  }
+  c.appendChild(select);
+
+  const customWrap = el('div',{style:'display:none; margin-top:10px'});
+  const targetInput = el('input',{type:'number',min:'1',max:'7',value:draft.customTarget,placeholder:'Times per week'});
+  customWrap.appendChild(targetInput);
+  c.appendChild(customWrap);
+
+  const daysWrap = el('div',{style:'display:none; margin-top:10px; display:flex; gap:6px; flex-wrap:wrap'});
+  const dayNames = ['S','M','T','W','T','F','S'];
+  const dayBtns = [];
+  for(let i=0;i<7;i++){
+    const b = el('button',{type:'button', class:'icon-option'+(draft.specificDays.includes(i)?' sel':''), style:'width:40px;height:40px;font-size:14px'}, dayNames[i]);
+    b.addEventListener('click', () => {
+      if (draft.specificDays.includes(i)) draft.specificDays = draft.specificDays.filter(x=>x!==i);
+      else draft.specificDays.push(i);
+      b.classList.toggle('sel');
+    });
+    dayBtns.push(b); daysWrap.appendChild(b);
+  }
+  c.appendChild(daysWrap);
+
+  const updateScheduleUI = () => {
+    customWrap.style.display = select.value === 'custom_week' ? 'block' : 'none';
+    daysWrap.style.display = select.value === 'specific_days' ? 'flex' : 'none';
+  };
+  select.addEventListener('change', updateScheduleUI);
+  updateScheduleUI();
+
   c.appendChild(el('label',{},'Icon'));
   const iconGrid = el('div',{class:'icon-grid'});
   const iconOptions = [];
   const mkIconOpt = (value, display) => {
     const isLetter = value === '';
-    const b = el('button',{
-      type:'button',
-      class:'icon-option'+(draft.icon===value?' sel':'')+(isLetter?' letter-opt':''),
-      title: isLetter ? 'Use first letter' : value,
-      'aria-label': isLetter ? 'Use first letter of name' : `Icon ${value}`
-    }, display);
+    const b = el('button',{type:'button',class:'icon-option'+(draft.icon===value?' sel':'')+(isLetter?' letter-opt':''), title: isLetter ? 'Use first letter' : value, 'aria-label': isLetter ? 'Use first letter of name' : `Icon ${value}`}, display);
     b.addEventListener('click',()=>{
       draft.icon = value;
       iconOptions.forEach(o => o.el.classList.toggle('sel', o.val === value));
       if(customInput) customInput.value = (value && !HABIT_EMOJIS.includes(value)) ? value : '';
     });
-    iconOptions.push({el:b, val:value});
-    return b;
+    iconOptions.push({el:b, val:value}); return b;
   };
   iconGrid.appendChild(mkIconOpt('', 'A'));
   for(const em of HABIT_EMOJIS) iconGrid.appendChild(mkIconOpt(em, em));
   c.appendChild(iconGrid);
 
-  const customInput = el('input',{type:'text',placeholder:'Or type any emoji (e.g. 🧗)',maxlength:'10',
-    value: (draft.icon && !HABIT_EMOJIS.includes(draft.icon)) ? draft.icon : '',
-    style:'margin-top:10px','aria-label':'Custom emoji'});
+  const customInput = el('input',{type:'text',placeholder:'Or type any emoji (e.g. 🧗)',maxlength:'10', value: (draft.icon && !HABIT_EMOJIS.includes(draft.icon)) ? draft.icon : '', style:'margin-top:10px','aria-label':'Custom emoji'});
   customInput.addEventListener('input', ()=>{
     const v = customInput.value.trim();
     draft.icon = v;
@@ -931,42 +1037,31 @@ function openHabitForm(habit){
   c.appendChild(el('label',{},'Color'));
   const swWrap = el('div',{class:'swatches'});
   for(const col of COLORS){
-    const sw = el('button',{
-      type:'button',
-      class:'swatch'+(draft.color===col?' sel':''),
-      style:`background:${col}`,
-      'aria-label':`Color ${col}`
-    });
-    sw.addEventListener('click',()=>{
-      draft.color = col;
-      swWrap.querySelectorAll('.swatch').forEach(s=>s.classList.remove('sel'));
-      sw.classList.add('sel');
-    });
+    const sw = el('button',{type:'button',class:'swatch'+(draft.color===col?' sel':''),style:`background:${col}`,'aria-label':`Color ${col}`});
+    sw.addEventListener('click',()=>{ draft.color = col; swWrap.querySelectorAll('.swatch').forEach(s=>s.classList.remove('sel')); sw.classList.add('sel'); });
     swWrap.appendChild(sw);
   }
   c.appendChild(swWrap);
 
-  c.appendChild(el('label',{for:'habitSchedule'},'Schedule'));
-  const select = el('select',{id:'habitSchedule'});
-  for(const t of TYPES){
-    const opt = el('option',{value:t},TYPE_LABELS[t]);
-    if(draft.type===t) opt.selected = true;
-    select.appendChild(opt);
-  }
-  c.appendChild(select);
-
   if(isEdit){
+    const pauseBtn = el('button',{class:'btn secondary',type:'button',style:'margin-top:16px'}, draft.paused ? 'Resume Habit' : 'Pause Habit');
+    pauseBtn.addEventListener('click',()=>{
+      const i = state.habits.findIndex(x=>x.id===draft.id);
+      if(i < 0) return;
+      state.habits[i].paused = !state.habits[i].paused;
+      saveMeta(); hideModal(); render();
+      showToast(state.habits[i].paused ? 'Habit paused' : 'Habit resumed');
+    });
+    c.appendChild(pauseBtn);
+
     const actions = el('div',{class:'row-actions'});
     const up = el('button',{class:'btn secondary',type:'button'},'↑ Move up');
     up.addEventListener('click',()=>{ moveHabit(draft.id,-1); hideModal(); render(); });
     const down = el('button',{class:'btn secondary',type:'button'},'↓ Move down');
     down.addEventListener('click',()=>{ moveHabit(draft.id,1); hideModal(); render(); });
-    actions.appendChild(up); actions.appendChild(down);
-    c.appendChild(actions);
+    actions.appendChild(up); actions.appendChild(down); c.appendChild(actions);
 
-    // Archive / Unarchive
-    const archiveBtn = el('button',{class:'btn secondary',type:'button',style:'margin-top:10px'},
-      draft.archived ? 'Unarchive habit' : 'Archive habit');
+    const archiveBtn = el('button',{class:'btn secondary',type:'button',style:'margin-top:10px'}, draft.archived ? 'Unarchive habit' : 'Archive habit');
     archiveBtn.addEventListener('click',()=>{
       const i = state.habits.findIndex(x=>x.id===draft.id);
       if(i < 0) return;
@@ -981,7 +1076,7 @@ function openHabitForm(habit){
       if(!confirm('Delete this habit and all its history? This cannot be undone.')) return;
       state.habits = state.habits.filter(x=>x.id!==draft.id);
       for(const k of Object.keys(localStorage)){
-        if(k.startsWith(DATA_PREFIX+draft.id+':')) localStorage.removeItem(k);
+        if(k.startsWith(DATA_PREFIX+draft.id+':') || k.startsWith(NOTE_PREFIX+draft.id+':')) localStorage.removeItem(k);
       }
       saveMeta(); hideModal(); render();
     });
@@ -991,85 +1086,96 @@ function openHabitForm(habit){
   saveBtn.addEventListener('click',()=>{
     const name = nameInput.value.trim();
     if(!name){ nameInput.focus(); return; }
-    draft.name = name; draft.type = select.value;
+    draft.name = name; draft.type = select.value; draft.startDate = startInput.value;
+    if (draft.type === 'custom_week') draft.customTarget = parseInt(targetInput.value) || 1;
     if(isEdit){
       const i = state.habits.findIndex(x=>x.id===draft.id);
       state.habits[i] = {...state.habits[i], ...draft};
     } else state.habits.push(draft);
-    saveMeta(); hideModal(); render();
-    haptic(15);
+    saveMeta(); hideModal(); render(); haptic(15);
   });
 
-  showModal();
-  setTimeout(()=>nameInput.focus(),60);
+  showModal(); setTimeout(()=>nameInput.focus(),60);
 }
 
 function moveHabit(id,dir){
   const sorted = state.habits.slice().sort((a,b)=>a.order-b.order);
-  const i = sorted.findIndex(h=>h.id===id);
-  const j = i+dir;
+  const i = sorted.findIndex(h=>h.id===id); const j = i+dir;
   if(i<0 || j<0 || j>=sorted.length) return;
-  const tmp = sorted[i].order;
-  sorted[i].order = sorted[j].order;
-  sorted[j].order = tmp;
+  const tmp = sorted[i].order; sorted[i].order = sorted[j].order; sorted[j].order = tmp;
   sorted.forEach((h,k)=>{ h.order = k; });
   saveMeta(); render();
 }
 
 function toggleDay(habitId,date){
   const h = state.habits.find(x=>x.id===habitId);
-  if(!h || h.archived) return;
+  if(!h || h.archived || h.paused) return;
   if(!isScheduledOn(h,date)) return;
   const y=date.getFullYear(), m=date.getMonth(), idx=date.getDate()-1;
   const mask = loadMonth(h.id,y,m);
   const wasDone = getBit(mask,idx)===1;
+  
   saveMonth(h.id,y,m,setBit(mask,idx, wasDone?0:1));
+  haptic(12);
+  
+  // Undo toast
+  showToast(wasDone ? `Unmarked ${h.name}` : `✓ ${h.name}`, 'Undo', () => {
+    saveMonth(h.id,y,m,mask);
+    render();
+  });
 
-  if(!wasDone && isSameDay(date,todayDate())){
-    haptic(12);
-    const scheduled = state.habits.filter(x => !x.archived && isScheduledOn(x,date));
-    const allDone = scheduled.every(x=> getBit(loadMonth(x.id,y,m),idx)===1);
-    if(allDone && scheduled.length>0) showToast('🎉 All habits done for today!');
-    else showToast(`✓ ${h.name}`);
-  }
-
+  const scheduled = state.habits.filter(x => !x.archived && isScheduledOn(x,date));
+  const allDone = scheduled.every(x=> getBit(loadMonth(x.id,y,m),idx)===1);
+  if(!wasDone && allDone && scheduled.length>0) showToast('🎉 All habits done for today!');
+  
   render();
   if(calState.habitId===habitId) renderCalendar();
 }
 
 /* ---------- import / export ---------- */
-function exportData(){
-  const data = { app:'habit-tracker', version:APP_VERSION, exportedAt:new Date().toISOString(), meta:state, data:{} };
+async function exportData(){
+  const data = { app:'habit-tracker', version:APP_VERSION, exportedAt:new Date().toISOString(), meta:state, data:{}, notes:{} };
   for(const k of Object.keys(localStorage)){
     if(k.startsWith(DATA_PREFIX)) data.data[k] = localStorage.getItem(k);
+    if(k.startsWith(NOTE_PREFIX)) data.notes[k] = localStorage.getItem(k);
   }
+  
   const blob = new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href=url; a.download=`habit-tracker-${new Date().toISOString().slice(0,10)}.json`;
-  document.body.appendChild(a); a.click(); a.remove();
-  URL.revokeObjectURL(url);
-  showToast('Backup downloaded ✓');
+  const file = new File([blob], `habit-tracker-${new Date().toISOString().slice(0,10)}.json`, {type: 'application/json'});
+
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: 'Habit Tracker Backup' });
+      state.lastBackupAt = Date.now(); saveMeta(); render();
+    } catch(e) { console.log('Share failed', e); }
+  } else {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href=url; a.download=file.name;
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
+    state.lastBackupAt = Date.now(); saveMeta(); render();
+    showToast('Backup downloaded ✓');
+  }
 }
 
-function sanitizeColor(c){
-  return (typeof c === 'string' && /^#[0-9A-Fa-f]{6}$/.test(c)) ? c : COLORS[0];
-}
+function sanitizeColor(c){ return (typeof c === 'string' && /^#[0-9A-Fa-f]{6}$/.test(c)) ? c : COLORS[0]; }
 function sanitizeHabit(h, i){
   if(!h || typeof h !== 'object') return null;
   const name = (typeof h.name === 'string') ? h.name.slice(0, 40).trim() : '';
   if(!name) return null;
-  const id = (typeof h.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(h.id))
-    ? h.id
-    : ('h'+Date.now().toString(36)+Math.random().toString(36).slice(2,6));
+  const id = (typeof h.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(h.id)) ? h.id : ('h'+Date.now().toString(36)+Math.random().toString(36).slice(2,6));
   return {
-    id,
-    name,
+    id, name,
     type: TYPE_LABELS[h.type] ? h.type : 'daily',
     color: sanitizeColor(h.color),
     icon: (typeof h.icon === 'string') ? h.icon.slice(0, 12) : '',
     order: Number.isFinite(h.order) ? h.order : i,
-    archived: !!h.archived
+    archived: !!h.archived,
+    paused: !!h.paused,
+    startDate: (typeof h.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(h.startDate)) ? h.startDate : new Date().toISOString().split('T')[0],
+    customTarget: Number.isFinite(h.customTarget) ? h.customTarget : 1,
+    specificDays: Array.isArray(h.specificDays) ? h.specificDays.filter(d => d>=0 && d<=6) : []
   };
 }
 function sanitizeImport(parsed){
@@ -1078,6 +1184,7 @@ function sanitizeImport(parsed){
   const habits = parsed.meta.habits.map(sanitizeHabit).filter(Boolean);
   const userName = typeof parsed.meta.userName === 'string' ? parsed.meta.userName.slice(0, 30) : '';
   const theme = ['system','light','dark'].includes(parsed.meta.theme) ? parsed.meta.theme : 'system';
+  const weekStart = [0,1].includes(parsed.meta.weekStart) ? parsed.meta.weekStart : 1;
   const data = {};
   if(parsed.data && typeof parsed.data === 'object'){
     for(const [k,v] of Object.entries(parsed.data)){
@@ -1087,7 +1194,13 @@ function sanitizeImport(parsed){
       }
     }
   }
-  return { meta: { version: APP_VERSION, habits, userName, theme }, data };
+  const notes = {};
+  if(parsed.notes && typeof parsed.notes === 'object'){
+    for(const [k,v] of Object.entries(parsed.notes)){
+      if(typeof k === 'string' && k.startsWith(NOTE_PREFIX) && typeof v === 'string') notes[k] = v.slice(0, 500);
+    }
+  }
+  return { meta: { version: APP_VERSION, habits, userName, theme, weekStart, lastBackupAt: null }, data, notes };
 }
 function importData(){
   const input = document.createElement('input');
@@ -1102,10 +1215,11 @@ function importData(){
         if(!clean) throw new Error('Invalid file format');
         if(!confirm('Replace all current data with the imported file?')) return;
         for(const k of Object.keys(localStorage)){
-          if(k===META_KEY || k.startsWith(DATA_PREFIX)) localStorage.removeItem(k);
+          if(k===META_KEY || k.startsWith(DATA_PREFIX) || k.startsWith(NOTE_PREFIX)) localStorage.removeItem(k);
         }
         state = clean.meta; saveMeta();
         for(const [k,v] of Object.entries(clean.data)) localStorage.setItem(k,v);
+        for(const [k,v] of Object.entries(clean.notes)) localStorage.setItem(k,v);
         applyTheme(state.theme);
         render(); showToast('Import complete ✓');
       }catch(e){ alert('Import failed: '+e.message); }
@@ -1126,16 +1240,12 @@ function downloadIcon(){
   const url = URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));
   const img = new Image();
   img.onload = ()=>{
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 180;
+    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 180;
     canvas.getContext('2d').drawImage(img,0,0,180,180);
     canvas.toBlob(b=>{
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(b);
-      a.download = 'icon-180.png';
+      const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'icon-180.png';
       document.body.appendChild(a); a.click(); a.remove();
-    },'image/png');
-    URL.revokeObjectURL(url);
+    },'image/png'); URL.revokeObjectURL(url);
     showToast('Icon downloaded — upload to repo root');
   };
   img.onerror = ()=>{ URL.revokeObjectURL(url); alert('Could not generate icon.'); };
@@ -1153,6 +1263,12 @@ function init(){
   console.log(`Habit Tracker v${APP_VERSION} loaded`);
   loadMeta();
   applyTheme(state.theme || 'system');
+
+  // Handle Manifest shortcut
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('action') === 'add') {
+    setTimeout(() => openHabitForm(null), 300);
+  }
 
   try{
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
@@ -1175,9 +1291,23 @@ function init(){
 
   render();
 
+  // PWA Update Banner Logic
   if('serviceWorker' in navigator){
-    navigator.serviceWorker.register('./sw.js').catch(err=>console.warn('SW failed',err));
+    navigator.serviceWorker.register('./sw.js').then(reg => {
+      reg.addEventListener('updatefound', () => {
+        const newWorker = reg.installing;
+        newWorker.addEventListener('statechange', () => {
+          if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+            document.getElementById('update-banner').classList.remove('hidden');
+          }
+        });
+      });
+    }).catch(err=>console.warn('SW failed',err));
   }
+
+  document.getElementById('btnRefresh').addEventListener('click', () => {
+    window.location.reload();
+  });
 }
 document.addEventListener('DOMContentLoaded',init);
 })();
