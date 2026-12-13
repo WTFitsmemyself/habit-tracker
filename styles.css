@@ -1,4 +1,6 @@
-:root{
+/* ---------- Theme variables ---------- */
+:root,
+:root[data-theme="light"]{
   --bg:#F2F2F7; --card:#FFFFFF;
   --text:#000000; --muted:#8E8E93;
   --sep:rgba(60,60,67,.16); --fill:rgba(120,120,128,.12);
@@ -6,15 +8,17 @@
   --tabbar-bg:rgba(255,255,255,.85);
   --grad: linear-gradient(135deg, #4F8CFF 0%, #A855F7 55%, #EC4899 100%);
   --radius:14px;
+  color-scheme: light;
 }
-@media (prefers-color-scheme:dark){
-  :root{
-    --bg:#000000; --card:#1C1C1E;
-    --text:#FFFFFF; --muted:#8E8E93;
-    --sep:rgba(84,84,88,.6); --fill:rgba(120,120,128,.24);
-    --blue:#0A84FF; --green:#30D158; --orange:#FF9F0A; --red:#FF453A;
-    --tabbar-bg:rgba(28,28,30,.85);
-  }
+:root[data-theme="dark"]{
+  --bg:#000000; --card:#1C1C1E;
+  --text:#FFFFFF; --muted:#8E8E93;
+  --sep:rgba(84,84,88,.6); --fill:rgba(120,120,128,.24);
+  --blue:#0A84FF; --green:#30D158; --orange:#FF9F0A; --red:#FF453A;
+  --tabbar-bg:rgba(28,28,30,.85);
+  --grad: linear-gradient(135deg, #4F8CFF 0%, #A855F7 55%, #EC4899 100%);
+  --radius:14px;
+  color-scheme: dark;
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
@@ -58,7 +62,7 @@ body{
 .icon-btn:active{transform:scale(.92)}
 .icon-btn svg{width:20px;height:20px}
 
-#view{flex:1;padding:4px 16px 120px}
+#view{flex:1;padding:4px 16px 120px;overflow-x:hidden;min-width:0}
 
 /* Section headers */
 .section-header{
@@ -75,6 +79,7 @@ body{
   padding:12px 14px;min-height:60px;
   position:relative;cursor:pointer;
   transition:background .15s;
+  min-width:0;
 }
 .grouped-row + .grouped-row::before{
   content:'';position:absolute;top:0;left:64px;right:0;
@@ -90,8 +95,15 @@ body{
   color:#fff;font-weight:700;font-size:17px;
   letter-spacing:.3px;
   box-shadow:0 2px 6px rgba(0,0,0,.08);
+  line-height:1;
 }
-.habit-avatar.sm{width:30px;height:30px;border-radius:8px;font-size:13px;box-shadow:none}
+.habit-avatar.has-icon{
+  font-size:22px;
+  font-weight:normal;
+  box-shadow:none;
+}
+.habit-avatar.sm{width:30px;height:30px;border-radius:8px;font-size:13px}
+.habit-avatar.sm.has-icon{font-size:17px}
 
 /* Habit row */
 .habit-main{flex:1;min-width:0}
@@ -120,7 +132,7 @@ body{
 .pill.red{background:rgba(255,59,48,.15);color:var(--red)}
 .pill.neutral{background:var(--fill);color:var(--muted)}
 
-.trend{display:flex;gap:4px;margin-left:6px}
+.trend{display:flex;gap:4px;margin-left:6px;flex-shrink:0}
 .trend span{width:7px;height:7px;border-radius:50%;background:var(--fill)}
 .trend span.green{background:var(--green)}
 .trend span.amber{background:var(--orange)}
@@ -177,6 +189,7 @@ body{
   padding:18px;
   display:flex;align-items:center;gap:18px;
   margin-top:12px;
+  min-width:0;
 }
 .ring-wrap{position:relative;width:96px;height:96px;flex-shrink:0}
 .ring-svg{width:100%;height:100%;transform:rotate(-90deg)}
@@ -195,12 +208,14 @@ body{
 .ring-title{font-size:19px;font-weight:700;letter-spacing:-.3px}
 .ring-detail{font-size:14px;color:var(--muted);margin-top:3px}
 
-/* Heatmap card */
+/* Heatmap card — responsive */
 .heatmap-card{
   background:var(--card);
   border-radius:var(--radius);
   padding:16px;
   margin-top:12px;
+  overflow:hidden;
+  width:100%;
 }
 .heatmap-header{
   display:flex;align-items:center;justify-content:space-between;
@@ -209,30 +224,39 @@ body{
 .heatmap-title{
   font-size:16px;font-weight:700;
   letter-spacing:-.2px;
+  flex:1;text-align:center;
 }
 .heatmap-nav{
   width:28px;height:28px;border-radius:50%;
   border:0;background:var(--fill);color:var(--text);
   display:grid;place-items:center;padding:0;cursor:pointer;
+  flex-shrink:0;
 }
 .heatmap-nav:active{transform:scale(.9)}
 .heatmap-grid{
   display:grid;
-  grid-template-columns:repeat(7,1fr);
-  gap:5px;
+  grid-template-columns:repeat(7, minmax(0, 1fr));
+  gap:4px;
+  width:100%;
 }
 .heatmap-dow{
   font-size:10px;font-weight:700;
   color:var(--muted);text-align:center;
   padding-bottom:4px;
+  min-width:0;
 }
 .heatmap-day{
   aspect-ratio:1;
+  min-width:0;
+  min-height:0;
+  max-height:44px;
   border-radius:6px;
   display:grid;place-items:center;
-  font-size:11px;font-weight:600;
+  font-size:clamp(9px, 2.4vw, 12px);
+  font-weight:600;
   background:var(--fill);
   color:var(--muted);
+  overflow:hidden;
   transition:transform .08s;
 }
 .heatmap-day.empty{background:transparent}
@@ -247,6 +271,7 @@ body{
   display:flex;align-items:center;gap:5px;
   margin-top:14px;justify-content:flex-end;
   font-size:11px;color:var(--muted);
+  flex-wrap:wrap;
 }
 .heatmap-legend span{padding:0 3px}
 .heatmap-legend-box{
@@ -262,11 +287,14 @@ body{
 .habit-strip{
   display:flex;
   gap:2px;
-  margin-top:8px;
-  padding:0;
+  margin-top:10px;
+  width:100%;
+  overflow:hidden;
+  min-width:0;
 }
 .strip-box{
-  flex:1;
+  flex:1 1 0;
+  min-width:0;
   height:6px;
   border-radius:2px;
   background:var(--fill);
@@ -322,7 +350,6 @@ body{
   from{transform:translateY(40px);opacity:.4}
   to{transform:none;opacity:1}
 }
-
 .sheet-header{
   display:flex;align-items:center;justify-content:space-between;
   padding-bottom:14px;border-bottom:.5px solid var(--sep);
@@ -357,6 +384,37 @@ select{
   padding-right:36px;
 }
 
+/* Icon grid */
+.icon-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fill, minmax(44px, 1fr));
+  gap:6px;
+  margin-top:6px;
+}
+.icon-option{
+  aspect-ratio:1;
+  border-radius:10px;
+  background:var(--fill);
+  display:grid;place-items:center;
+  font-size:22px;
+  cursor:pointer;
+  border:2px solid transparent;
+  transition:transform .1s, border-color .15s, background .15s;
+  user-select:none;
+  min-width:0;
+  overflow:hidden;
+}
+.icon-option:active{transform:scale(.92)}
+.icon-option.sel{
+  border-color:var(--blue);
+  background:rgba(0,122,255,.12);
+}
+.icon-option.letter-opt{
+  font-weight:700;
+  font-size:15px;
+  color:var(--text);
+}
+
 .swatches{display:flex;gap:10px;flex-wrap:wrap;padding:4px}
 .swatch{
   width:32px;height:32px;border-radius:50%;
@@ -381,10 +439,11 @@ select{
 .row-actions .btn{flex:1;margin-top:0}
 
 /* Calendar */
-.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:14px}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:14px}
 .cal .dow{
   font-size:11px;color:var(--muted);font-weight:600;
   text-align:center;padding-bottom:4px;text-transform:uppercase;
+  min-width:0;
 }
 .cal .day{
   aspect-ratio:1;border-radius:50%;border:1.5px solid var(--fill);
@@ -392,6 +451,8 @@ select{
   font-size:14px;font-weight:500;color:var(--text);
   cursor:pointer;user-select:none;
   transition:transform .08s;
+  min-width:0;min-height:0;
+  font-size:clamp(11px, 3.4vw, 14px);
 }
 .cal .day.done{color:#fff;font-weight:700;border-color:transparent}
 .cal .day.today{box-shadow:inset 0 0 0 2px var(--text)}
@@ -414,3 +475,13 @@ select{
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* Small-screen tuning */
+@media (max-width: 360px){
+  .heatmap-card{padding:12px}
+  .heatmap-grid{gap:3px}
+  .ring-card{padding:14px;gap:14px}
+  .ring-wrap{width:80px;height:80px}
+  .hero{padding:18px 16px}
+  .hero-greeting{font-size:21px}
+}

@@ -11,6 +11,16 @@ const TYPE_LABELS = {
 };
 const TYPES = Object.keys(TYPE_LABELS);
 
+const HABIT_EMOJIS = [
+  '💪','🏋️','🏃','🚴','🏊','🤸','🧘','🚶',
+  '💧','🥗','🍎','💊','🦷','😴','🛌','☕',
+  '🧠','📚','📖','✍️','📝','🎯',
+  '💻','⌨️','📞','🎨','🎵','🎸',
+  '🧹','🧺','🍳','🪴','🌱',
+  '💰','📈','🙏','☀️','🌙','❤️',
+  '🔥','⭐','✨','🎓','🏆','🌍'
+];
+
 const QUOTES = [
   "Small daily improvements are the key to staggering long-term results.",
   "We are what we repeatedly do. Excellence, then, is not an act, but a habit.",
@@ -54,7 +64,7 @@ const QUOTES = [
   "Do something today that your future self will thank you for."
 ];
 
-let state = { version: APP_VERSION, habits: [], userName: '' };
+let state = { version: APP_VERSION, habits: [], userName: '', theme: 'system' };
 let currentView = 'today';
 let showArchived = false;
 let calState = { habitId:null, y:0, m:0 };
@@ -68,12 +78,14 @@ function loadMeta(){
     const parsed = JSON.parse(raw);
     if(!parsed || !Array.isArray(parsed.habits)) return;
     if(typeof parsed.userName !== 'string') parsed.userName = '';
+    if(!['system','light','dark'].includes(parsed.theme)) parsed.theme = 'system';
     parsed.habits.forEach((h,i)=>{
       if(!h.id) h.id='h'+i+Date.now().toString(36);
       if(typeof h.order!=='number') h.order=i;
       if(typeof h.archived!=='boolean') h.archived=false;
       if(!h.color) h.color=COLORS[i%COLORS.length];
       if(!TYPE_LABELS[h.type]) h.type='daily';
+      if(typeof h.icon !== 'string') h.icon = '';
     });
     state=parsed;
   }catch(e){ console.warn('meta load failed', e); }
@@ -88,9 +100,34 @@ function loadMonth(id,y,m){
 }
 function saveMonth(id,y,m,mask){ localStorage.setItem(monthKey(id,y,m),(mask>>>0).toString(36)); }
 
+/* ---------- theme ---------- */
+function resolveTheme(pref){
+  if(pref === 'light' || pref === 'dark') return pref;
+  return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+function applyTheme(pref){
+  state.theme = pref || 'system';
+  saveMeta();
+  const resolved = resolveTheme(state.theme);
+  document.documentElement.setAttribute('data-theme', resolved);
+  const tc = document.querySelector('meta[name="theme-color"]');
+  if(tc) tc.setAttribute('content', resolved === 'dark' ? '#000000' : '#F2F2F7');
+}
+
 /* ---------- bits ---------- */
 const getBit = (m,i) => (m>>>i)&1;
 const setBit = (m,i,v) => v ? ((m|(1<<i))>>>0) : ((m&~(1<<i))>>>0);
+
+/* ---------- color helper ---------- */
+function hexToRgba(hex, a){
+  if(!hex) return `rgba(0,0,0,${a})`;
+  const h = hex.replace('#','');
+  if(h.length !== 6) return hex;
+  const r = parseInt(h.slice(0,2),16);
+  const g = parseInt(h.slice(2,4),16);
+  const b = parseInt(h.slice(4,6),16);
+  return `rgba(${r},${g},${b},${a})`;
+}
 
 /* ---------- dates ---------- */
 const daysInMonth = (y,m) => new Date(y,m+1,0).getDate();
@@ -261,6 +298,16 @@ function avatarInitial(name){
   const first = trimmed.match(/[\p{L}\p{N}]/u);
   return first ? first[0].toUpperCase() : trimmed[0];
 }
+function avatarContent(h){
+  return h.icon ? h.icon : avatarInitial(h.name);
+}
+function avatarStyle(h){
+  return h.icon ? `background:${hexToRgba(h.color, 0.20)}` : `background:${h.color}`;
+}
+function makeAvatar(h, small){
+  const cls = 'habit-avatar'+(small?' sm':'')+(h.icon?' has-icon':'');
+  return el('div',{class:cls,style:avatarStyle(h)}, avatarContent(h));
+}
 
 /* ---------- views ---------- */
 function render(){
@@ -399,7 +446,7 @@ function renderHabitRow(h,today,y,m){
   const scheduledToday = isScheduledOn(h,today) && !h.archived;
 
   const row = el('div',{class:'grouped-row'});
-  row.appendChild(el('div',{class:'habit-avatar',style:`background:${h.color}`}, avatarInitial(h.name)));
+  row.appendChild(makeAvatar(h,false));
 
   const main = el('div',{class:'habit-main'});
   main.appendChild(el('div',{class:'habit-name'},h.name));
@@ -427,7 +474,6 @@ function renderHabitRow(h,today,y,m){
   return row;
 }
 
-/* ---------- stats view (with heatmap) ---------- */
 function renderStats(view){
   const today=todayDate();
   const active = state.habits.filter(h=>!h.archived).sort((a,b)=>a.order-b.order);
@@ -444,7 +490,6 @@ function renderStats(view){
   }
   const y = heatmapState.y, m = heatmapState.m;
 
-  // Summary chips for current month
   const counts = {green:0,amber:0,red:0,neutral:0};
   for(const h of active){
     const st = statusFor(completedInMonth(h,y,m),expectedForMonth(h,y,m,today));
@@ -463,10 +508,8 @@ function renderStats(view){
   summary.appendChild(st);
   view.appendChild(summary);
 
-  // Month heatmap
   view.appendChild(renderMonthHeatmap(active, today, y, m));
 
-  // Per-habit rows with mini month strip
   view.appendChild(el('div',{class:'section-header'},'By habit'));
   const grouped = el('div',{class:'grouped'});
   for(const h of active){
@@ -475,9 +518,9 @@ function renderStats(view){
     const st2 = statusFor(completed,expected);
     const pct = pctFor(completed,expected);
 
-    const row = el('div',{class:'grouped-row no-press',style:'flex-direction:column;align-items:stretch'});
-    const topLine = el('div',{style:'display:flex;align-items:center;gap:12px;width:100%'});
-    topLine.appendChild(el('div',{class:'habit-avatar sm',style:`background:${h.color}`}, avatarInitial(h.name)));
+    const row = el('div',{class:'grouped-row no-press',style:'flex-direction:column;align-items:stretch;gap:0'});
+    const topLine = el('div',{style:'display:flex;align-items:center;gap:12px;width:100%;min-width:0'});
+    topLine.appendChild(makeAvatar(h,true));
     const main = el('div',{class:'habit-main'});
     main.appendChild(el('div',{class:'habit-name'},h.name));
     main.appendChild(el('div',{class:'habit-meta'},`${completed}/${expected||'—'} · ${TYPE_LABELS[h.type]}`));
@@ -494,7 +537,6 @@ function renderStats(view){
     topLine.appendChild(trend);
     row.appendChild(topLine);
 
-    // Mini month strip
     row.appendChild(renderHabitStrip(h,y,m,today));
     grouped.appendChild(row);
   }
@@ -506,7 +548,6 @@ function renderStats(view){
 function renderMonthHeatmap(active,today,y,m){
   const card = el('div',{class:'heatmap-card'});
 
-  // Nav header
   const nav = el('div',{class:'heatmap-header'});
   const prev = el('button',{class:'heatmap-nav'});
   prev.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="M15 18l-6-6 6-6"/></svg>';
@@ -519,7 +560,6 @@ function renderMonthHeatmap(active,today,y,m){
   nav.appendChild(prev); nav.appendChild(title); nav.appendChild(next);
   card.appendChild(nav);
 
-  // Grid
   const grid = el('div',{class:'heatmap-grid'});
   ['M','T','W','T','F','S','S'].forEach(d=>grid.appendChild(el('div',{class:'heatmap-dow'},d)));
   const first = new Date(y,m,1);
@@ -550,7 +590,6 @@ function renderMonthHeatmap(active,today,y,m){
   }
   card.appendChild(grid);
 
-  // Legend
   const legend = el('div',{class:'heatmap-legend'});
   legend.appendChild(el('span',{},'Less'));
   for(let i=0;i<=4;i++){
@@ -591,6 +630,8 @@ function renderSettings(view){
     state.userName ? 'Tap to change greeting name' : 'Get a personalized greeting',
     openNameForm
   ));
+  const themeLabel = {system:'Match system', light:'Light', dark:'Dark'}[state.theme||'system'];
+  gp.appendChild(actionRow('Appearance', themeLabel, openThemePicker));
   view.appendChild(gp);
 
   view.appendChild(el('div',{class:'section-header'},'Data'));
@@ -637,6 +678,45 @@ function actionRow(title,subtitle,onClick){
   row.innerHTML += '<svg viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="12" height="12" style="flex-shrink:0"><path d="M9 18l6-6-6-6"/></svg>';
   row.addEventListener('click',onClick);
   return row;
+}
+
+/* ---------- theme picker ---------- */
+function openThemePicker(){
+  const c = document.getElementById('modal-content');
+  c.innerHTML = '';
+  const header = el('div',{class:'sheet-header'});
+  const cancel = el('button',{class:'sheet-btn'},'Cancel');
+  cancel.addEventListener('click', hideModal);
+  const title = el('div',{class:'sheet-title'},'Appearance');
+  const done = el('button',{class:'sheet-btn primary'},'Done');
+  done.addEventListener('click', hideModal);
+  header.appendChild(cancel); header.appendChild(title); header.appendChild(done);
+  c.appendChild(header);
+
+  const opts = [
+    {value:'system', label:'System', sub:'Follow your phone setting'},
+    {value:'light',  label:'Light',  sub:'Always use light mode'},
+    {value:'dark',   label:'Dark',   sub:'Always use dark mode'}
+  ];
+  const g = el('div',{class:'grouped',style:'margin:0'});
+  for(const o of opts){
+    const row = el('div',{class:'grouped-row'});
+    const main = el('div',{class:'habit-main'});
+    main.appendChild(el('div',{class:'habit-name'}, o.label));
+    main.appendChild(el('div',{class:'habit-meta'}, o.sub));
+    row.appendChild(main);
+    if((state.theme||'system')===o.value){
+      row.appendChild(el('span',{style:'color:var(--blue);font-weight:700;font-size:18px'}, '✓'));
+    }
+    row.addEventListener('click',()=>{
+      applyTheme(o.value);
+      hideModal(); render();
+      showToast(`Appearance: ${o.label}`);
+    });
+    g.appendChild(row);
+  }
+  c.appendChild(g);
+  showModal();
 }
 
 /* ---------- name form ---------- */
@@ -697,7 +777,7 @@ function renderCalendar(){
   const close = el('button',{class:'sheet-btn'},'Done');
   close.addEventListener('click',hideModal);
   const title = el('div',{class:'sheet-title',style:'display:flex;align-items:center;gap:8px'});
-  title.appendChild(el('div',{class:'habit-avatar sm',style:`background:${h.color}`}, avatarInitial(h.name)));
+  title.appendChild(makeAvatar(h,true));
   title.appendChild(document.createTextNode(h.name));
   const edit = el('button',{class:'sheet-btn primary'},'Edit');
   edit.addEventListener('click',()=>{ hideModal(); openHabitForm(h); });
@@ -752,13 +832,13 @@ function renderCalendar(){
   c.appendChild(grid);
 }
 
-/* ---------- forms ---------- */
+/* ---------- habit form ---------- */
 function openHabitForm(habit){
   const isEdit = !!habit;
   const draft = habit ? {...habit} : {
     id:(crypto.randomUUID?crypto.randomUUID():'h'+Date.now().toString(36)+Math.random().toString(36).slice(2)),
     name:'', color:COLORS[state.habits.length%COLORS.length], type:'daily',
-    order: state.habits.reduce((mx,h)=>Math.max(mx,h.order),-1)+1, archived:false
+    order: state.habits.reduce((mx,h)=>Math.max(mx,h.order),-1)+1, archived:false, icon:''
   };
 
   const c = document.getElementById('modal-content');
@@ -773,17 +853,41 @@ function openHabitForm(habit){
   c.appendChild(header);
 
   c.appendChild(el('label',{},'Name'));
-  const nameInput = el('input',{type:'text',placeholder:'e.g. Exercise, Read, Meditate',value:draft.name,maxlength:'40'});
+  const nameInput = el('input',{type:'text',placeholder:'e.g. Gym, Read, Meditate',value:draft.name,maxlength:'40'});
   c.appendChild(nameInput);
 
-  c.appendChild(el('label',{},'Schedule'));
-  const select = el('select');
-  for(const t of TYPES){
-    const opt = el('option',{value:t},TYPE_LABELS[t]);
-    if(draft.type===t) opt.selected = true;
-    select.appendChild(opt);
+  c.appendChild(el('label',{},'Icon'));
+  const iconGrid = el('div',{class:'icon-grid'});
+  const iconOptions = [];
+  const mkIconOpt = (value, display) => {
+    const isLetter = value === '';
+    const btn = el('div',{
+      class:'icon-option'+(draft.icon===value?' sel':'')+(isLetter?' letter-opt':''),
+      title: isLetter ? 'Use first letter' : value
+    }, display);
+    btn.addEventListener('click',()=>{
+      draft.icon = value;
+      iconOptions.forEach(o => o.el.classList.toggle('sel', o.val === value));
+      if(customInput) customInput.value = (value && !HABIT_EMOJIS.includes(value)) ? value : '';
+    });
+    iconOptions.push({el:btn, val:value});
+    return btn;
+  };
+  iconGrid.appendChild(mkIconOpt('', 'A'));
+  for(const em of HABIT_EMOJIS){
+    iconGrid.appendChild(mkIconOpt(em, em));
   }
-  c.appendChild(select);
+  c.appendChild(iconGrid);
+
+  const customInput = el('input',{type:'text',placeholder:'Or type any emoji (e.g. 🧗)',maxlength:'10',
+    value: (draft.icon && !HABIT_EMOJIS.includes(draft.icon)) ? draft.icon : '',
+    style:'margin-top:10px'});
+  customInput.addEventListener('input', ()=>{
+    const v = customInput.value.trim();
+    draft.icon = v;
+    iconOptions.forEach(o => o.el.classList.toggle('sel', o.val === v));
+  });
+  c.appendChild(customInput);
 
   c.appendChild(el('label',{},'Color'));
   const swWrap = el('div',{class:'swatches'});
@@ -797,6 +901,15 @@ function openHabitForm(habit){
     swWrap.appendChild(sw);
   }
   c.appendChild(swWrap);
+
+  c.appendChild(el('label',{},'Schedule'));
+  const select = el('select');
+  for(const t of TYPES){
+    const opt = el('option',{value:t},TYPE_LABELS[t]);
+    if(draft.type===t) opt.selected = true;
+    select.appendChild(opt);
+  }
+  c.appendChild(select);
 
   if(isEdit){
     const actions = el('div',{class:'row-actions'});
@@ -877,85 +990,4 @@ function exportData(){
   for(const k of Object.keys(localStorage)){
     if(k.startsWith(DATA_PREFIX)) data.data[k] = localStorage.getItem(k);
   }
-  const blob = new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href=url; a.download=`habit-tracker-${new Date().toISOString().slice(0,10)}.json`;
-  document.body.appendChild(a); a.click(); a.remove();
-  URL.revokeObjectURL(url);
-  showToast('Backup downloaded ✓');
-}
-
-function importData(){
-  const input = document.createElement('input');
-  input.type='file'; input.accept='application/json,.json';
-  input.addEventListener('change',()=>{
-    const file = input.files[0]; if(!file) return;
-    const reader = new FileReader();
-    reader.onload = ()=>{
-      try{
-        const parsed = JSON.parse(reader.result);
-        if(!parsed || !parsed.meta || !Array.isArray(parsed.meta.habits)) throw new Error('Invalid file');
-        if(!confirm('Replace all current data with the imported file?')) return;
-        for(const k of Object.keys(localStorage)){
-          if(k===META_KEY || k.startsWith(DATA_PREFIX)) localStorage.removeItem(k);
-        }
-        state = parsed.meta; if(typeof state.userName!=='string') state.userName='';
-        saveMeta();
-        for(const [k,v] of Object.entries(parsed.data||{})) localStorage.setItem(k,v);
-        render(); showToast('Import complete ✓');
-      }catch(e){ alert('Import failed: '+e.message); }
-    };
-    reader.readAsText(file);
-  });
-  input.click();
-}
-
-function downloadIcon(){
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" viewBox="0 0 180 180">
-    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#4F8CFF"/>
-      <stop offset="55%" stop-color="#A855F7"/>
-      <stop offset="100%" stop-color="#EC4899"/>
-    </linearGradient></defs>
-    <rect width="180" height="180" rx="40" fill="url(#g)"/>
-    <path d="M48 94 L78 124 L134 60" fill="none" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
-  </svg>`;
-  const url = URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));
-  const img = new Image();
-  img.onload = ()=>{
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 180;
-    canvas.getContext('2d').drawImage(img,0,0,180,180);
-    canvas.toBlob(b=>{
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(b);
-      a.download = 'icon-180.png';
-      document.body.appendChild(a); a.click(); a.remove();
-    },'image/png');
-    URL.revokeObjectURL(url);
-    showToast('Icon downloaded — upload to repo root');
-  };
-  img.onerror = ()=>{ URL.revokeObjectURL(url); alert('Could not generate icon.'); };
-  img.src = url;
-}
-
-/* ---------- init ---------- */
-function init(){
-  loadMeta();
-  document.querySelectorAll('#tabs .tab').forEach(t=>{
-    t.addEventListener('click',()=>{ currentView = t.dataset.view; render(); });
-  });
-  document.getElementById('btnAdd').addEventListener('click',()=>openHabitForm(null));
-  document.querySelector('#modal .modal-backdrop').addEventListener('click',hideModal);
-
-  if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{});
-
-  render();
-
-  if('serviceWorker' in navigator){
-    navigator.serviceWorker.register('./sw.js').catch(err=>console.warn('SW failed',err));
-  }
-}
-document.addEventListener('DOMContentLoaded',init);
-})();
+  const blob = new
