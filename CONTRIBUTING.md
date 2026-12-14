@@ -1,30 +1,44 @@
 # Contributing to Habit Tracker
 
-Thank you for helping improve Habit Tracker! Because this project is intentionally zero-dependency, offline-first, and built with vanilla HTML, CSS, and JavaScript, contributions should keep the footprint small and avoid external runtime dependencies.
+Thank you for helping improve Habit Tracker! The project is intentionally lightweight and uses vanilla HTML, CSS, and JavaScript. Please keep contributions focused and avoid adding runtime dependencies unless there is a clear, documented reason.
 
-## Local Development
+## Local development
 
-1. Clone the repository and start a local static HTTP server from the root directory:
+1. Clone the repository and start a local static HTTP server from the repository root:
+
    ```sh
    python3 -m http.server 4173
    ```
-2. Open `http://localhost:4173` in your browser.
-   - *Note:* Opening `index.html` directly via `file://` will prevent the service worker and PWA features from registering properly.
-3. Run the built-in self-test suite by visiting:
+
+2. Open http://localhost:4173 in your browser.
+
+   Opening `index.html` directly through `file://` will prevent the service worker and full PWA functionality from working.
+
+3. Run the built-in self-test suite:
+
    ```text
    http://localhost:4173/?selftest=1
    ```
 
-## Project Conventions
+## Project conventions
 
-- **Zero dependencies:** Do not introduce npm packages, build steps, frameworks, or external CDN scripts/fonts.
-- **No network requests:** Keep `app.js` and supporting scripts completely offline (`fetch`, `XMLHttpRequest`, and third-party analytics are not allowed).
-- **Sanitization & XSS safety:** Never pass user-controlled strings into `innerHTML`. Build DOM nodes via `document.createElement` / `textContent` (or the `el()` helper in `app.js`).
-- **Cache & version bumps:** When modifying cached assets (`index.html`, `styles.css`, `app.js`, `theme.js`, `themes.js`, `packs.js`, `manifest.json`, icons), increment `CACHE` in `sw.js` and `APP_VERSION` in `app.js` so existing PWA installs receive the update.
-- **Filename casing:** Keep filenames exact (`README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `styles.css`, `app.js`) to avoid checkout conflicts on case-insensitive filesystems (macOS and Windows).
+- **Keep the app lightweight:** avoid frameworks, build steps, and external runtime dependencies.
+- **Respect the privacy model:** do not add analytics, third-party tracking, or third-party network calls. Keep application data local unless a feature is explicitly designed, documented, and reviewed otherwise.
+- **Understand service-worker traffic:** `sw.js` makes same-origin requests to load or refresh navigation and cached assets. Do not describe the entire application as making no network requests.
+- **Prevent XSS:** do not pass user-controlled strings to `innerHTML`. Prefer DOM APIs, `textContent`, and the `el()` helper in `app.js`.
+- **Update PWA versions:** when changing cached assets, increment `CACHE` in `sw.js` and `APP_VERSION` in `app.js` so installed clients can receive updates.
+- **Preserve filename casing:** use the exact existing filenames to avoid cross-platform checkout issues.
 
-## Submitting Changes
+## Before opening a pull request
 
-1. Fork the repository and create a feature or fix branch from `main`.
-2. Test your changes in both light and dark themes, on mobile viewport sizes, and with `?selftest=1`.
-3. Open a pull request describing the problem, your solution, and any manual testing performed.
+- Test in light and dark themes.
+- Check a narrow/mobile viewport and a desktop viewport.
+- Run the built-in self-test using `?selftest=1`.
+- Verify offline behavior after the app has been loaded and cached.
+- Include a concise summary, motivation, and testing notes in your pull request.
+
+## Good first contributions
+
+Documentation improvements, reproducible bug fixes, accessibility improvements, and focused browser tests are excellent starting points.
+
+Thank you for contributing!
