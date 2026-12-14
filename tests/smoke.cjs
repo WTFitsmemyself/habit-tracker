@@ -162,7 +162,7 @@ async function main() {
     await page.reload({ waitUntil: 'networkidle' });
     await page.locator('#tabs [data-view="settings"]').click();
     const restoreDialogPromise = page.waitForEvent('dialog');
-    await page.getByText('Restore Auto-Backup', { exact: true }).click();
+    await page.locator('.grouped-row').filter({ hasText: 'Restore Auto-Backup' }).click();
     const restoreDialog = await restoreDialogPromise;
     assert.match(restoreDialog.message(), /Overwrite current data/);
     await restoreDialog.accept();
