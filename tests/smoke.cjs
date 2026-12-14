@@ -59,6 +59,28 @@ async function main() {
     await page.reload({ waitUntil: 'networkidle' });
     await page.getByText('Read 10 pages', { exact: true }).waitFor();
 
+    // Create a custom habit through the real form and verify completion persists.
+    await page.getByRole('button', { name: 'Add habit' }).click();
+    await page.getByPlaceholder('e.g. Read').fill('Evening journaling');
+    await page.locator('#modal-content').getByRole('button', { name: 'Save' }).click();
+    const customHabit = page.locator('[data-habit-id]').filter({
+      has: page.getByText('Evening journaling', { exact: true })
+    });
+    await customHabit.waitFor();
+    const completionToggle = customHabit.getByRole('button', { name: 'Mark Evening journaling done' });
+    await completionToggle.click();
+    await page.reload({ waitUntil: 'networkidle' });
+    const completedToggle = page.getByRole('button', { name: 'Mark Evening journaling not done' });
+    await completedToggle.waitFor();
+    assert.equal(await completedToggle.getAttribute('aria-pressed'), 'true');
+
+    // Completion can be reversed and the updated state survives a reload.
+    await completedToggle.click();
+    await page.reload({ waitUntil: 'networkidle' });
+    const pendingToggle = page.getByRole('button', { name: 'Mark Evening journaling done' });
+    await pendingToggle.waitFor();
+    assert.equal(await pendingToggle.getAttribute('aria-pressed'), 'false');
+
     // Main navigation renders both secondary views.
     await page.locator('#tabs [data-view="stats"]').click();
     await page.getByRole('heading', { name: 'Stats' }).waitFor();
