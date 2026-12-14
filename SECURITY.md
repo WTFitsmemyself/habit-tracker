@@ -2,12 +2,16 @@
 
 ## Architecture & Threat Model
 
-Habit Tracker is a static, client-side Progressive Web App with **no backend servers or user accounts**:
+Habit Tracker is a static, client-side Progressive Web App with no backend application server and no user accounts.
 
-- **Local storage only:** All habit logs, notes, and preferences are stored in `localStorage` on the user's device.
-- **No network traffic:** The app makes zero network requests after initial asset caching, enforced by a strict Content Security Policy (`default-src 'self'; connect-src 'self'`).
-- **Encrypted backups:** Optional password-protected JSON exports use WebCrypto (`AES-GCM` 256-bit with `PBKDF2` SHA-256, 100,000 iterations). Passwords are never stored or recoverable.
-- **Import validation:** Imported JSON backups and custom themes are schema-validated and sanitized before being written to storage.
+- **Local habit data:** Habit records, completion history, notes, and preferences are stored in the browser's `localStorage` on the user's device. The app does not intentionally upload this data to a remote application service.
+- **Service-worker network activity:** The service worker makes same-origin requests. It uses a network-first strategy for page navigation, falls back to the cached app shell when the network is unavailable, and attempts to fetch same-origin app assets while serving cached copies when available. The app therefore does make network requests; it is not accurate to describe it as making zero network requests after installation or caching.
+- **No third-party tracking:** The application does not include analytics or third-party tracking scripts, and its Content Security Policy limits connections to the app's own origin (`connect-src 'self'`).
+- **Offline behavior:** Previously cached app resources can remain available offline. A network connection is needed to fetch or refresh resources that are not already cached.
+- **Encrypted backups:** JSON exports are plaintext unless the user chooses encryption. Optional encrypted exports use the Web Crypto API with AES-GCM (256-bit keys), with a key derived from the user's password using PBKDF2 and SHA-256 (100,000 iterations). The export uses a randomly generated 16-byte salt and 12-byte initialization vector. Passwords are not stored by the app and cannot be recovered by the maintainer.
+- **Import validation:** Imported JSON backups and custom themes are validated and sanitized before they are written to local storage.
+
+The local-storage design reduces server-side exposure, but it does not protect data from someone or software with access to the user's browser profile or device. Users should protect their devices and keep encrypted backup passwords safe.
 
 ## Supported Versions
 
@@ -20,7 +24,7 @@ Security fixes are applied to the latest version on the `main` branch.
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability—such as Cross-Site Scripting (XSS) via imported JSON/themes, CSV formula injection bypasses, CSP weaknesses, or service worker cache issues—please report it responsibly:
+If you discover a security vulnerability—such as Cross-Site Scripting (XSS) via imported JSON/themes, CSV formula injection bypasses, Content Security Policy weaknesses, or service-worker cache issues—please report it responsibly:
 
 1. **Do not open a public GitHub issue** with exploit details.
 2. Use **GitHub Private Vulnerability Reporting** (under the repository's **Security → Advisories** tab) if enabled, or contact the maintainer directly through their GitHub profile.
