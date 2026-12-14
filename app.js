@@ -18,6 +18,8 @@ const TYPE_LABELS = {
   custom_week:'Custom (N/week)', specific_days:'Specific Days'
 };
 const TYPES = Object.keys(TYPE_LABELS);
+const SLOT_LABELS = { morning:'Morning', afternoon:'Afternoon', evening:'Evening', anytime:'Anytime' };
+const SLOT_ORDER = ['morning','afternoon','evening','anytime'];
 const HABIT_EMOJIS = [
   '💪','🏋️','🏃','🚴','🏊','🤸','🧘','🚶','💧','🥗','🍎','💊','🦷','😴','🛌','☕',
   '🧠','📚','📖','✍️','📝','🎯','💻','⌨️','📞','🎨','🎵','🎸','🧹','🧺','🍳','🪴',
@@ -75,14 +77,30 @@ const QUOTES = [
 let state = {
   version: APP_VERSION, habits: [], userName: '', theme: 'system',
   weekStart: 1, lastBackupAt: null, accentColor: '',
-  graceEnabled: false, graceUsed: {}
+  graceEnabled: false, graceUsed: {},
+  themePreset: 'default', customTheme: null
 };
 let currentView = 'today';
 let showArchived = false;
 let heatmapState = { y: 0, m: 0 };
+let calState = { habitId: null, y: 0, m: 0 };
 let _monthCache = new Map();
 let _lastDayKey = '';
 let _focusRestore = null;
+let _moreExpanded = false;
+let _doneExpanded = false;
+
+/* ---------- Install prompt (must be captured before DOMContentLoaded) ---------- */
+let deferredInstallPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  if (currentView === 'settings') render();
+});
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  if (currentView === 'settings') render();
+});
 
 /* ---------- crypto ---------- */
 function u8ToB64(u8) {
@@ -153,6 +171,12 @@ function getWeekStart(date){
   return d;
 }
 function getWeekKey(date){ const d = getWeekStart(date); return `${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()}`; }
+function currentTimeSlot(){
+  const h = new Date().getHours();
+  if (h >= 4 && h < 12) return 'morning';
+  if (h >= 12 && h < 17) return 'afternoon';
+  return 'evening';
+}
 
 /* ---------- storage ---------- */
 function loadMeta(){
@@ -170,7 +194,9 @@ function loadMeta(){
       lastBackupAt: typeof parsed.lastBackupAt === 'number' ? parsed.lastBackupAt : null,
       accentColor: migrateAccent(parsed.accentColor),
       graceEnabled: !!parsed.graceEnabled,
-      graceUsed: sanitizeGraceUsed(parsed.graceUsed)
+      graceUsed: sanitizeGraceUsed(parsed.graceUsed),
+      themePreset: typeof parsed.themePreset === 'string' ? parsed.themePreset : 'default',
+      customTheme: (parsed.customTheme && typeof parsed.customTheme === 'object') ? parsed.customTheme : null
     };
   } catch(e) { console.warn('meta load failed', e); }
 }
@@ -200,6 +226,7 @@ function migrateHabit(h, i){
   if (!Array.isArray(h.specificDays)) h.specificDays = [1,2,3,4,5];
   h.specificDays = h.specificDays.filter(d => Number.isInteger(d) && d >= 0 && d <= 6).slice(0, 7);
   h.name = sanitizeName(h.name);
+  if (!['morning','afternoon','evening','anytime'].includes(h.timeOfDay)) h.timeOfDay = 'anytime';
   if (!h.startDate) {
     let earliest = null;
     for (const k of Object.keys(localStorage)) {
@@ -259,7 +286,8 @@ function applyAccent(color){
   const cleaned = migrateAccent(color);
   state.accentColor = cleaned;
   saveMeta();
-  if (cleaned) document.documentElement.style.setProperty('--blue', cleaned);
+  const presetIsDefault = (state.themePreset || 'default') === 'default';
+  if (cleaned && presetIsDefault) document.documentElement.style.setProperty('--blue', cleaned);
   else document.documentElement.style.removeProperty('--blue');
 }
 
@@ -344,6 +372,11 @@ function statusFor(c, e){
   return 'red';
 }
 function pctFor(c, e){ if (e <= 0) return null; return Math.round(Math.min(100, (c / e) * 100)); }
+function countDoneToday(active, today){
+  const y = today.getFullYear(), m = today.getMonth();
+  const sched = active.filter(h => isScheduledOn(h, today));
+  return sched.filter(h => getBit(loadMonth(h.id, y, m), today.getDate() - 1) === 1).length;
+}
 
 function computeStreaks(h, today){
   if (h.paused) return { current: 0, best: 0 };
@@ -557,7 +590,8 @@ function sanitizeHabit(h, i){
     startDate: (typeof h.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(h.startDate))
       ? h.startDate : formatLocalDate(new Date()),
     customTarget: Number.isInteger(h.customTarget) ? Math.max(1, Math.min(7, h.customTarget)) : 4,
-    specificDays: sd
+    specificDays: sd,
+    timeOfDay: ['morning','afternoon','evening','anytime'].includes(h.timeOfDay) ? h.timeOfDay : 'anytime'
   };
 }
 function sanitizeImport(parsed){
@@ -610,7 +644,9 @@ function sanitizeImport(parsed){
       accentColor: migrateAccent(parsed.meta.accentColor),
       lastBackupAt: null,
       graceEnabled: !!parsed.meta.graceEnabled,
-      graceUsed: sanitizeGraceUsed(parsed.meta.graceUsed)
+      graceUsed: sanitizeGraceUsed(parsed.meta.graceUsed),
+      themePreset: typeof parsed.meta.themePreset === 'string' ? parsed.meta.themePreset : 'default',
+      customTheme: (parsed.meta.customTheme && typeof parsed.meta.customTheme === 'object') ? parsed.meta.customTheme : null
     },
     data, notes
   };
@@ -632,6 +668,7 @@ function applyImport(clean){
     for (const [k, v] of Object.entries(clean.notes)) localStorage.setItem(k, v);
     applyTheme(state.theme);
     applyAccent(state.accentColor);
+    injectThemeStyle(state.themePreset || 'default');
     _monthCache = new Map();
     render();
     showToast('Restore complete ✓');
@@ -710,7 +747,7 @@ function csvCell(v){
   return '"' + s.replace(/"/g, '""') + '"';
 }
 function exportCSV(){
-  let csv = 'Date,Habit,Status,Note\n';
+  let csv = 'Date,Habit,Status,Note,TimeOfDay\n';
   for (const h of state.habits){
     for (const k of Object.keys(localStorage)){
       const match = k.match(new RegExp('^ht:d:' + h.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ':(\\d{4})-(\\d{2})$'));
@@ -722,7 +759,7 @@ function exportCSV(){
           if (getBit(mask, d - 1) === 1){
             const ds = formatLocalDate(new Date(y, m, d));
             const note = localStorage.getItem(noteKey(h.id, ds)) || '';
-            csv += [csvCell(ds), csvCell(h.name), csvCell('Done'), csvCell(note)].join(',') + '\n';
+            csv += [csvCell(ds), csvCell(h.name), csvCell('Done'), csvCell(note), csvCell(h.timeOfDay || 'anytime')].join(',') + '\n';
           }
         }
       }
@@ -809,36 +846,172 @@ function exportICS(h){
   }
 }
 
-/* ---------- streak card ---------- */
-function exportStreakCard(h){
-  const s = computeStreaks(h, todayDate());
+/* ---------- streak card with preview modal ---------- */
+function openStreakCardModal(h){
+  _focusRestore = document.activeElement;
+  const c = document.getElementById('modal-content'); c.innerHTML = '';
+  c.appendChild(el('div', { class: 'sheet-header' },
+    el('button', { class: 'sheet-btn', type: 'button', onclick: hideModal }, 'Cancel'),
+    el('div', { class: 'sheet-title' }, 'Share Streak'),
+    el('div', { class: 'sheet-btn primary', style: 'opacity:0;pointer-events:none' }, 'Share')));
+
+  let currentTheme = 'gradient';
+  let preparedFile = null;
+  const today = todayDate();
+
+  const previewWrap = el('div', { class: 'preview-wrap' });
   const canvas = document.createElement('canvas');
-  canvas.width = 600; canvas.height = 400;
-  const ctx = canvas.getContext('2d');
-  const grad = ctx.createLinearGradient(0, 0, 600, 400);
-  grad.addColorStop(0, '#4F8CFF'); grad.addColorStop(1, '#EC4899');
-  ctx.fillStyle = grad; ctx.fillRect(0, 0, 600, 400);
-  ctx.fillStyle = 'rgba(255,255,255,0.2)';
-  ctx.beginPath(); ctx.arc(500, 80, 120, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
-  ctx.font = 'bold 36px -apple-system, sans-serif';
-  ctx.fillText(h.name, 300, 150);
-  ctx.font = 'bold 80px -apple-system, sans-serif';
-  ctx.fillText(`🔥 ${s.current}`, 300, 260);
-  ctx.font = '24px -apple-system, sans-serif';
-  ctx.fillText('Day Streak', 300, 300);
-  ctx.font = '16px -apple-system, sans-serif';
-  ctx.globalAlpha = 0.8;
-  ctx.fillText('Tracked with Habit Tracker', 300, 360);
-  canvas.toBlob(blob => {
-    const file = new File([blob], 'streak.png', { type: 'image/png' });
-    if (navigator.share) navigator.share({ files: [file], title: 'My Streak!' }).catch(() => {});
-    else {
+  canvas.width = 1080; canvas.height = 1080;
+  canvas.style.maxWidth = '100%';
+  canvas.style.height = 'auto';
+  canvas.style.borderRadius = '8px';
+  previewWrap.appendChild(canvas);
+  c.appendChild(previewWrap);
+
+  /* Compute stats once */
+  const streaks = computeStreaks(h, today);
+  let doneCnt = 0, schedCnt = 0;
+  for (let i = 0; i < 30; i++){
+    const d = new Date(today);
+    d.setDate(d.getDate() - i);
+    if (isScheduledOn(h, d)){
+      schedCnt++;
+      if (getBit(loadMonth(h.id, d.getFullYear(), d.getMonth()), d.getDate() - 1) === 1) doneCnt++;
+    }
+  }
+  const pct30 = schedCnt > 0 ? Math.round(doneCnt / schedCnt * 100) : 0;
+
+  function drawCard(theme){
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.scale(2, 2);
+    if (theme === 'gradient'){
+      const grad = ctx.createLinearGradient(0, 0, 540, 540);
+      grad.addColorStop(0, '#4F8CFF');
+      grad.addColorStop(1, '#EC4899');
+      ctx.fillStyle = grad;
+    } else if (theme === 'dark'){
+      ctx.fillStyle = '#1C1C1E';
+    } else {
+      ctx.fillStyle = '#FFFFFF';
+    }
+    ctx.fillRect(0, 0, 540, 540);
+    const textColor = theme === 'light' ? '#000000' : '#FFFFFF';
+    const accentColor = h.color;
+
+    ctx.fillStyle = textColor;
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 28px -apple-system, sans-serif';
+    ctx.fillText(h.name.slice(0, 20), 270, 55);
+
+    ctx.font = 'bold 68px -apple-system, sans-serif';
+    ctx.fillText(`🔥 ${streaks.current}`, 270, 130);
+    ctx.font = '16px -apple-system, sans-serif';
+    ctx.globalAlpha = 0.85;
+    let subtitle = 'day streak';
+    if (streaks.best > streaks.current) subtitle = `current · best ${streaks.best}`;
+    ctx.fillText(subtitle, 270, 158);
+    ctx.globalAlpha = 1;
+
+    const gridX = 105, gridY = 195, cellSize = 30, gap = 6;
+    for (let i = 0; i < 30; i++){
+      const daysAgo = 29 - i;
+      const d = new Date(today);
+      d.setDate(d.getDate() - daysAgo);
+      const row = Math.floor(i / 6);
+      const col = i % 6;
+      const x = gridX + col * (cellSize + gap);
+      const y = gridY + row * (cellSize + gap);
+      const done = getBit(loadMonth(h.id, d.getFullYear(), d.getMonth()), d.getDate() - 1) === 1;
+      const scheduled = isScheduledOn(h, d);
+      if (done && scheduled){
+        ctx.fillStyle = accentColor;
+      } else if (!scheduled){
+        ctx.fillStyle = theme === 'dark' ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
+      } else {
+        ctx.fillStyle = theme === 'dark' ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.15)';
+      }
+      const r = 6;
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + cellSize - r, y);
+      ctx.quadraticCurveTo(x + cellSize, y, x + cellSize, y + r);
+      ctx.lineTo(x + cellSize, y + cellSize - r);
+      ctx.quadraticCurveTo(x + cellSize, y + cellSize, x + cellSize - r, y + cellSize);
+      ctx.lineTo(x + r, y + cellSize);
+      ctx.quadraticCurveTo(x, y + cellSize, x, y + cellSize - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = textColor;
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 22px -apple-system, sans-serif';
+    ctx.fillText(`${pct30}%`, 270, 425);
+    ctx.font = '13px -apple-system, sans-serif';
+    ctx.globalAlpha = 0.85;
+    ctx.fillText(`last 30 days · ${doneCnt}/${schedCnt} scheduled`, 270, 448);
+    ctx.globalAlpha = 0.6;
+    ctx.font = '11px -apple-system, sans-serif';
+    ctx.fillText('Tracked with Habit Tracker', 270, 515);
+    ctx.globalAlpha = 1;
+  }
+
+  function prepareFile(){
+    return new Promise(resolve => {
+      canvas.toBlob(blob => {
+        preparedFile = new File([blob], 'streak.png', { type: 'image/png' });
+        resolve();
+      }, 'image/png');
+    });
+  }
+
+  const themeRow = el('div', { class: 'theme-options' });
+  const themeOpts = [
+    { id: 'gradient', label: 'Gradient', bg: 'linear-gradient(135deg, #4F8CFF, #EC4899)' },
+    { id: 'dark', label: 'Dark', bg: '#1C1C1E' },
+    { id: 'light', label: 'Light', bg: '#FFFFFF' }
+  ];
+  const themeBtns = [];
+  for (const opt of themeOpts){
+    const b = el('button', {
+      type: 'button',
+      class: 'theme-opt' + (currentTheme === opt.id ? ' sel' : ''),
+      style: `background:${opt.bg}`,
+      'aria-label': opt.label
+    });
+    b._theme = opt.id;
+    b.onclick = async () => {
+      currentTheme = opt.id;
+      themeBtns.forEach(btn => btn.classList.toggle('sel', btn._theme === opt.id));
+      drawCard(currentTheme);
+      await prepareFile();
+    };
+    themeBtns.push(b);
+    themeRow.appendChild(b);
+  }
+  c.appendChild(themeRow);
+
+  const shareBtn = el('button', { class: 'btn', type: 'button', style: 'margin-top:16px' }, 'Share');
+  shareBtn.onclick = async () => {
+    if (!preparedFile) return;
+    if (navigator.canShare && navigator.canShare({ files: [preparedFile] })){
+      try {
+        await navigator.share({ files: [preparedFile], title: `${h.name} streak` });
+      } catch (e) {}
+    } else {
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob); a.download = 'streak.png';
+      a.href = URL.createObjectURL(preparedFile);
+      a.download = 'streak.png';
       document.body.appendChild(a); a.click(); a.remove();
     }
-  }, 'image/png');
+  };
+  c.appendChild(shareBtn);
+
+  drawCard(currentTheme);
+  prepareFile();
+  showModal();
 }
 
 /* ---------- main render dispatcher ---------- */
@@ -883,7 +1056,7 @@ function renderToday(view){
       const btn = el('button', { class: 'template-btn', type: 'button' },
         el('span', {}, t.icon), el('span', {}, t.name));
       btn.onclick = () => {
-        const h = { ...t, id: newId(), order: state.habits.length, startDate: formatLocalDate(new Date()), customTarget: 4, specificDays: [1,2,3,4,5] };
+        const h = { ...t, id: newId(), order: state.habits.length, startDate: formatLocalDate(new Date()), customTarget: 4, specificDays: [1,2,3,4,5], timeOfDay: 'anytime' };
         state.habits.push(h); saveMeta(); render(); fireConfetti();
       };
       grid.appendChild(btn);
@@ -894,22 +1067,65 @@ function renderToday(view){
 
   const schedToday = active.filter(h => isScheduledOn(h, today));
   const doneToday = schedToday.filter(h => getBit(loadMonth(h.id, y, m), today.getDate() - 1) === 1);
-  view.appendChild(renderHero(doneToday.length, schedToday.length, false));
-  view.appendChild(renderWeekRing(active, today));
 
-  const yest = new Date(today); yest.setDate(yest.getDate() - 1);
-  const schedYest = active.filter(h => isScheduledOn(h, yest));
-  if (schedYest.length > 0 && doneToday.length === schedToday.length && schedToday.length > 0){
-    const qb = el('button', { class: 'btn secondary', type: 'button', style: 'margin-top:12px; padding:10px; font-size:14px' }, '↺ Log yesterday');
-    qb.onclick = () => openQuickBackfill(active, yest);
-    view.appendChild(qb);
+  view.appendChild(renderHero(doneToday.length, schedToday.length, false));
+
+  const ring = renderTodayRing(active, today);
+  ring.id = 'today-ring';
+  view.appendChild(ring);
+
+  const backfillSlot = el('div', { id: 'backfill-slot' });
+  view.appendChild(backfillSlot);
+  syncBackfillBtn(active, today);
+
+  /* Time-of-day grouping */
+  const current = currentTimeSlot();
+  const pendingBySlot = { morning:[], afternoon:[], evening:[], anytime:[] };
+  for (const h of schedToday){
+    if (doneToday.includes(h)) continue;
+    const slot = h.timeOfDay || 'anytime';
+    pendingBySlot[slot].push(h);
   }
 
-  if (active.length){
-    view.appendChild(el('div', { class: 'section-header' }, 'Habits'));
+  const visibleSlots = [current, 'anytime'];
+  const hiddenSlots = SLOT_ORDER.filter(s => !visibleSlots.includes(s) && pendingBySlot[s].length > 0);
+  const totalHidden = hiddenSlots.reduce((n, s) => n + pendingBySlot[s].length, 0);
+
+  for (const slot of visibleSlots){
+    const habitsInSlot = pendingBySlot[slot];
+    if (!habitsInSlot.length) continue;
+    view.appendChild(el('div', { class: 'section-header' }, SLOT_LABELS[slot]));
     const grouped = el('div', { class: 'grouped' });
-    for (const h of active) grouped.appendChild(renderHabitRow(h, today, y, m));
+    for (const h of habitsInSlot) grouped.appendChild(renderHabitRow(h, today, y, m));
     view.appendChild(grouped);
+  }
+
+  if (totalHidden > 0){
+    view.appendChild(el('button', {
+      class: 'expander', type: 'button',
+      onclick: () => { _moreExpanded = !_moreExpanded; render(); }
+    }, _moreExpanded ? `▴ Hide ${totalHidden} more` : `▾ ${totalHidden} more today`));
+    if (_moreExpanded){
+      for (const slot of hiddenSlots){
+        view.appendChild(el('div', { class: 'section-header' }, SLOT_LABELS[slot]));
+        const grouped = el('div', { class: 'grouped' });
+        for (const h of pendingBySlot[slot]) grouped.appendChild(renderHabitRow(h, today, y, m));
+        view.appendChild(grouped);
+      }
+    }
+  }
+
+  if (doneToday.length > 0){
+    const doneBtn = el('button', {
+      class: 'expander', type: 'button', id: 'done-count-btn',
+      onclick: () => { _doneExpanded = !_doneExpanded; render(); }
+    }, (_doneExpanded ? '▴' : '▸') + ` Done today (${doneToday.length})`);
+    view.appendChild(doneBtn);
+    if (_doneExpanded){
+      const g = el('div', { class: 'grouped' });
+      for (const h of doneToday) g.appendChild(renderHabitRow(h, today, y, m));
+      view.appendChild(g);
+    }
   }
 
   if (archived.length){
@@ -933,37 +1149,29 @@ function renderHero(doneCount, totalCount, isEmpty){
   const h = new Date().getHours();
   const g = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
   const name = state.userName ? ', ' + state.userName : '';
-  let statusText;
-  if (isEmpty) statusText = 'Add a habit ✨';
-  else if (totalCount === 0) statusText = 'Rest day — nothing scheduled';
-  else if (doneCount === totalCount) statusText = 'All done today! 🎉';
-  else statusText = `${doneCount} of ${totalCount} done`;
   return el('div', { class: 'hero' },
     el('div', { class: 'hero-greeting' }, `${g}${name} ☀️`),
     el('div', { class: 'hero-date' }, new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })),
-    el('div', { class: 'hero-status' }, statusText),
     el('div', { class: 'hero-quote' }, `“${QUOTES[Math.floor(Date.now() / 86400000) % QUOTES.length]}”`)
   );
 }
 
-function renderWeekRing(active, today){
-  const weekStart = getWeekStart(today);
-  let onTrack = 0, total = 0;
-  for (const h of active){
-    const t = expectedForWeek(h, weekStart);
-    if (t === 0) continue;
-    total++;
-    if (countDoneInRange(h, weekStart, today) >= t) onTrack++;
-  }
-  const pct = total > 0 ? onTrack / total : 0;
+function renderTodayRing(active, today){
+  const y = today.getFullYear(), m = today.getMonth();
+  const sched = active.filter(h => isScheduledOn(h, today));
+  const done = sched.filter(h => getBit(loadMonth(h.id, y, m), today.getDate() - 1) === 1);
+  const total = sched.length;
+  const completed = done.length;
+  const pct = total > 0 ? completed / total : 0;
   const r = 42, circ = 2 * Math.PI * r, offset = circ * (1 - pct);
+
   const card = el('div', { class: 'ring-card' });
   const wrap = el('div', { class: 'ring-wrap' });
-  wrap.innerHTML = `<svg class="ring-svg" viewBox="0 0 100 100"><defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#4F8CFF"/><stop offset="100%" stop-color="#EC4899"/></linearGradient></defs><circle class="ring-track" cx="50" cy="50" r="${r}"/><circle class="ring-progress" cx="50" cy="50" r="${r}" stroke="url(#rg)" stroke-dasharray="${circ}" stroke-dashoffset="${offset}"/></svg><div class="ring-center"><div class="ring-pct">${Math.round(pct * 100)}%</div></div>`;
+  wrap.innerHTML = `<svg class="ring-svg" viewBox="0 0 100 100"><defs><linearGradient id="rgToday" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#4F8CFF"/><stop offset="100%" stop-color="#EC4899"/></linearGradient></defs><circle class="ring-track" cx="50" cy="50" r="${r}"/><circle class="ring-progress" cx="50" cy="50" r="${r}" stroke="url(#rgToday)" stroke-dasharray="${circ}" stroke-dashoffset="${offset}"/></svg><div class="ring-center"><div class="ring-pct">${Math.round(pct * 100)}%</div></div>`;
   card.appendChild(wrap);
   const text = el('div', { class: 'ring-text' },
-    el('div', { class: 'ring-title' }, 'This Week'),
-    el('div', { class: 'ring-detail' }, total > 0 ? `${onTrack} of ${total} completed` : 'Rest week')
+    el('div', { class: 'ring-title' }, 'Today'),
+    el('div', { class: 'ring-detail' }, total === 0 ? 'Rest day' : `${completed} of ${total} completed`)
   );
   card.appendChild(text);
   return card;
@@ -978,16 +1186,20 @@ function renderHabitRow(h, today, y, m){
   const pct = pctFor(c, e);
 
   const row = el('div', { class: 'grouped-row', role: 'button', tabindex: '0', 'aria-label': `Open ${h.name}` });
+  row.dataset.habitId = h.id;
   row.appendChild(makeAvatar(h, false));
-  row.appendChild(el('div', { class: 'habit-main' },
-    el('div', { class: 'habit-name' }, h.name),
-    el('div', { class: 'habit-meta' }, pct != null ? `${c}/${e} · ${TYPE_LABELS[h.type]}` : TYPE_LABELS[h.type])
-  ));
+  const metaEl = el('div', { class: 'habit-meta' }, pct != null ? `${c}/${e} · ${TYPE_LABELS[h.type]}` : TYPE_LABELS[h.type]);
+  row.appendChild(el('div', { class: 'habit-main' }, el('div', { class: 'habit-name' }, h.name), metaEl));
   if (h.paused) row.appendChild(el('span', { class: 'pill amber' }, 'paused'));
 
+  let pillEl = null;
+  if (pct != null && statusFor(c, e) !== 'neutral'){
+    pillEl = el('span', { class: 'pill ' + statusFor(c, e) }, pct + '%');
+    row.appendChild(pillEl);
+  }
+
   const toggle = el('button', {
-    class: 'check' + (done ? ' on' : ''),
-    type: 'button',
+    class: 'check' + (done ? ' on' : ''), type: 'button',
     style: done ? `background:${h.color};border-color:${h.color}` : `border-color:${h.color}`,
     disabled: !sched,
     'aria-label': done ? `Mark ${h.name} not done` : `Mark ${h.name} done`,
@@ -997,12 +1209,10 @@ function renderHabitRow(h, today, y, m){
   toggle.onclick = (ev) => { ev.stopPropagation(); toggleDay(h.id, today); };
   row.appendChild(toggle);
 
-  /* Swipe */
+  row._parts = { check: toggle, meta: metaEl, pill: pillEl };
+
   let startX = 0, curX = 0, swiped = false;
-  row.addEventListener('touchstart', e => {
-    startX = e.touches[0].clientX; curX = 0; swiped = false;
-    row.classList.add('swiping');
-  }, { passive: true });
+  row.addEventListener('touchstart', e => { startX = e.touches[0].clientX; curX = 0; swiped = false; row.classList.add('swiping'); }, { passive: true });
   row.addEventListener('touchmove', e => {
     curX = e.touches[0].clientX - startX;
     if (Math.abs(curX) > 10){
@@ -1022,13 +1232,38 @@ function renderHabitRow(h, today, y, m){
     curX = 0;
     if (swiped) setTimeout(() => { swiped = false; }, 50);
   });
-
   row.onclick = (e) => {
     if (swiped){ e.stopPropagation(); swiped = false; return; }
     openCalendar(h.id);
   };
   row.onkeydown = onKeyActivate(() => openCalendar(h.id));
   return row;
+}
+
+function makeBackfillBtn(active, yest){
+  const btn = el('button', { class: 'btn secondary', type: 'button', style: 'margin-top:12px; padding:10px; font-size:14px' }, '↺ Log yesterday');
+  btn.onclick = () => openQuickBackfill(active, yest);
+  return btn;
+}
+
+function syncBackfillBtn(active, today){
+  const y = today.getFullYear(), m = today.getMonth();
+  const sched = active.filter(x => isScheduledOn(x, today));
+  const done = sched.filter(x => getBit(loadMonth(x.id, y, m), today.getDate() - 1) === 1);
+  const yest = new Date(today); yest.setDate(yest.getDate() - 1);
+  const schedYest = active.filter(x => isScheduledOn(x, yest));
+  const shouldShow = sched.length > 0 && done.length === sched.length && schedYest.length > 0;
+
+  const slot = document.getElementById('backfill-slot');
+  if (!slot) return;
+  let btn = slot.querySelector('#backfill-btn');
+  if (shouldShow && !btn){
+    btn = makeBackfillBtn(active, yest);
+    btn.id = 'backfill-btn';
+    slot.appendChild(btn);
+  } else if (!shouldShow && btn){
+    btn.remove();
+  }
 }
 
 function toggleDay(habitId, date){
@@ -1055,6 +1290,29 @@ function toggleDay(habitId, date){
   } else {
     showToast(`Unmarked ${h.name}`, 'Undo', undo);
   }
+
+  /* Targeted update path when checking (not unchecking) while collapsed */
+  if (currentView === 'today' && isSameDay(date, todayDate()) && !_moreExpanded && !_doneExpanded && !wasDone){
+    const row = document.querySelector(`[data-habit-id="${habitId}"]`);
+    const active = state.habits.filter(x => !x.archived);
+    const today = todayDate();
+
+    const oldRing = document.getElementById('today-ring');
+    if (oldRing){
+      const fresh = renderTodayRing(active, today);
+      fresh.id = 'today-ring';
+      oldRing.replaceWith(fresh);
+    }
+    syncBackfillBtn(active, today);
+    const doneBtn = document.getElementById('done-count-btn');
+    if (doneBtn){
+      const dc = countDoneToday(active, today);
+      doneBtn.textContent = `▸ Done today (${dc})`;
+    }
+    if (row) row.remove();
+    return;
+  }
+
   render();
 }
 
@@ -1082,6 +1340,78 @@ function openQuickBackfill(active, yest){
   showModal();
 }
 
+/* ---------- insights ---------- */
+function computeBestDayOfWeek(active, today){
+  const dayStats = Array(7).fill(null).map(() => ({ scheduled: 0, done: 0 }));
+  const start = new Date(today); start.setDate(start.getDate() - 90);
+  const d = new Date(start);
+  while (d <= today){
+    const wd = d.getDay();
+    const y = d.getFullYear(), m = d.getMonth(), idx = d.getDate() - 1;
+    for (const h of active){
+      if (isScheduledOn(h, d)){
+        dayStats[wd].scheduled++;
+        if (getBit(loadMonth(h.id, y, m), idx) === 1) dayStats[wd].done++;
+      }
+    }
+    d.setDate(d.getDate() + 1);
+  }
+  let best = -1, bestRate = 0;
+  for (let i = 0; i < 7; i++){
+    if (dayStats[i].scheduled < 8) continue;
+    const rate = dayStats[i].done / dayStats[i].scheduled;
+    if (rate > bestRate){ bestRate = rate; best = i; }
+  }
+  if (best === -1) return null;
+  const days = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+  return { day: days[best], rate: Math.round(bestRate * 100) };
+}
+
+function computeMostConsistent(active, today){
+  if (active.length < 2) return null;
+  const start = new Date(today); start.setDate(start.getDate() - 90);
+  let best = null;
+  for (const h of active){
+    const c = countDoneInRange(h, start, today);
+    let s = 0;
+    const d = new Date(start);
+    while (d <= today){
+      if (isScheduledOn(h, d)) s++;
+      d.setDate(d.getDate() + 1);
+    }
+    if (s < 8) continue;
+    const rate = c / s;
+    if (!best || rate > best.rate) best = { habit: h, rate, c, s };
+  }
+  if (!best) return null;
+  return { name: best.habit.name, pct: Math.round(best.rate * 100), c: best.c, s: best.s };
+}
+
+function renderInsights(view, active, today){
+  const daysOfHistory = Math.max(...active.map(h => {
+    const hd = new Date(h.startDate + 'T00:00:00');
+    return Math.floor((today - hd) / 86400000);
+  }), 0);
+  if (daysOfHistory < 14) return;
+  const bestDay = computeBestDayOfWeek(active, today);
+  const mostCons = computeMostConsistent(active, today);
+  if (!bestDay && !mostCons) return;
+  const wrap = el('div', { class: 'insights' });
+  if (bestDay){
+    wrap.appendChild(el('div', { class: 'insight-card' },
+      el('div', { class: 'insight-label' }, 'Best day'),
+      el('div', { class: 'insight-value' }, bestDay.day),
+      el('div', { class: 'insight-detail' }, `${bestDay.rate}% completion`)));
+  }
+  if (mostCons){
+    wrap.appendChild(el('div', { class: 'insight-card' },
+      el('div', { class: 'insight-label' }, 'Most consistent'),
+      el('div', { class: 'insight-value' }, mostCons.name),
+      el('div', { class: 'insight-detail' }, `${mostCons.pct}% · ${mostCons.c}/${mostCons.s}`)));
+  }
+  view.appendChild(wrap);
+}
+
 /* ---------- stats ---------- */
 function renderStats(view){
   const today = todayDate();
@@ -1095,6 +1425,8 @@ function renderStats(view){
 
   view.appendChild(el('div', { class: 'section-header' },
     new Date(y, m, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })));
+
+  renderInsights(view, active, today);
 
   const card = el('div', { class: 'heatmap-card' });
   const nav = el('div', { class: 'heatmap-header' });
@@ -1165,7 +1497,7 @@ function openCalendar(habitId){
     const remBtn = el('button', { class: 'btn secondary', type: 'button', style: 'margin-top:0' }, '📅 Reminder');
     remBtn.onclick = () => exportICS(h);
     const shareBtn = el('button', { class: 'btn secondary', type: 'button', style: 'margin-top:0' }, '🔥 Share Streak');
-    shareBtn.onclick = () => exportStreakCard(h);
+    shareBtn.onclick = () => openStreakCardModal(h);
     acts.appendChild(remBtn); acts.appendChild(shareBtn);
     c.appendChild(acts);
 
@@ -1199,7 +1531,7 @@ function openCalendar(habitId){
     }
     c.appendChild(grid);
 
-    /* Daily Note (regression fix) */
+    /* Daily Note */
     const dim = daysInMonth(y, m);
     const noteDate = new Date(y, m, Math.min(today.getDate(), dim));
     const dateStr = formatLocalDate(noteDate);
@@ -1207,15 +1539,13 @@ function openCalendar(habitId){
     c.appendChild(el('div', { class: 'section-header', style: 'margin-top:20px' }, 'Daily Note'));
     c.appendChild(el('div', { class: 'habit-meta', style: 'margin-bottom:8px' },
       `Note for ${noteDate.toDateString()}${hasNote ? ' · saved' : ''}`));
-    const noteVal = localStorage.getItem(noteKey(h.id, dateStr)) || '';
     const textarea = el('textarea', {
       rows: '2', placeholder: 'How did it go? Any blockers?',
       style: 'resize:none', 'aria-label': 'Daily note'
     });
-    textarea.value = noteVal;
+    textarea.value = localStorage.getItem(noteKey(h.id, dateStr)) || '';
     const saveNoteBtn = el('button', {
-      class: 'btn secondary', type: 'button',
-      style: 'margin-top:10px; padding:10px'
+      class: 'btn secondary', type: 'button', style: 'margin-top:10px; padding:10px'
     }, 'Save Note');
     saveNoteBtn.onclick = () => {
       const v = textarea.value.trim();
@@ -1239,7 +1569,7 @@ function openHabitForm(habit){
     name: '', color: COLORS[state.habits.length % COLORS.length], type: 'daily',
     order: state.habits.reduce((mx, h) => Math.max(mx, h.order), -1) + 1,
     archived: false, icon: '', startDate: formatLocalDate(new Date()), paused: false,
-    customTarget: 4, specificDays: [1,2,3,4,5]
+    customTarget: 4, specificDays: [1,2,3,4,5], timeOfDay: 'anytime'
   };
 
   const c = document.getElementById('modal-content'); c.innerHTML = '';
@@ -1282,6 +1612,25 @@ function openHabitForm(habit){
   select.onchange = () => { targetInput.style.display = select.value === 'custom_week' ? 'block' : 'none'; };
   if (draft.type === 'custom_week') targetInput.style.display = 'block';
   c.appendChild(targetInput);
+
+  c.appendChild(el('label', {}, 'Time of day'));
+  const timeSeg = el('div', { class: 'time-seg' });
+  const timeLabels = { morning:'AM', afternoon:'PM', evening:'Eve', anytime:'Any' };
+  const timeBtns = [];
+  for (const t of SLOT_ORDER){
+    const b = el('button', {
+      type: 'button',
+      class: (draft.timeOfDay || 'anytime') === t ? 'sel' : ''
+    }, timeLabels[t]);
+    b._slot = t;
+    b.onclick = () => {
+      draft.timeOfDay = t;
+      timeBtns.forEach(btn => btn.classList.toggle('sel', btn._slot === t));
+    };
+    timeBtns.push(b);
+    timeSeg.appendChild(b);
+  }
+  c.appendChild(timeSeg);
 
   c.appendChild(el('label', {}, 'Icon'));
   const iconWrap = el('div', { class: 'icon-grid' });
@@ -1366,83 +1715,328 @@ function renderSettings(view){
   view.appendChild(el('div', { class: 'section-header', style: 'margin-top:8px' }, 'Personalize'));
   const gp = el('div', { class: 'grouped' });
 
-  const nameRow = el('div', { class: 'grouped-row', role: 'button', tabindex: '0' },
-    el('div', { class: 'habit-main' },
-      el('div', { class: 'habit-name', style: 'color:var(--blue)' }, state.userName || 'Your Name'),
-      el('div', { class: 'habit-meta' }, state.userName ? 'Tap to change' : 'Get a personalized greeting')));
-  nameRow.onclick = openNameForm;
-  nameRow.onkeydown = onKeyActivate(openNameForm);
-  gp.appendChild(nameRow);
-
-  const themeLabel = { system: 'Match system', light: 'Light', dark: 'Dark' }[state.theme || 'system'];
-  const themeRow = el('div', { class: 'grouped-row', role: 'button', tabindex: '0' },
-    el('div', { class: 'habit-main' },
-      el('div', { class: 'habit-name', style: 'color:var(--blue)' }, 'Appearance'),
-      el('div', { class: 'habit-meta' }, themeLabel)));
-  themeRow.onclick = openThemePicker;
-  themeRow.onkeydown = onKeyActivate(openThemePicker);
-  gp.appendChild(themeRow);
-
-  const weekLabel = state.weekStart === 1 ? 'Monday' : 'Sunday';
-  const weekRow = el('div', { class: 'grouped-row', role: 'button', tabindex: '0' },
-    el('div', { class: 'habit-main' },
-      el('div', { class: 'habit-name', style: 'color:var(--blue)' }, 'Week starts on'),
-      el('div', { class: 'habit-meta' }, weekLabel)));
-  weekRow.onclick = openWeekStartPicker;
-  weekRow.onkeydown = onKeyActivate(openWeekStartPicker);
-  gp.appendChild(weekRow);
-
-  const accentDisplay = state.accentColor || 'Default';
-  const accentRow = el('div', { class: 'grouped-row', role: 'button', tabindex: '0' },
-    el('div', { class: 'habit-main' },
-      el('div', { class: 'habit-name', style: 'color:var(--blue)' }, 'Accent color'),
-      el('div', { class: 'habit-meta' }, accentDisplay)));
-  accentRow.onclick = openAccentPicker;
-  accentRow.onkeydown = onKeyActivate(openAccentPicker);
-  gp.appendChild(accentRow);
-
-  const graceRow = el('div', { class: 'grouped-row', role: 'button', tabindex: '0' },
-    el('div', { class: 'habit-main' },
-      el('div', { class: 'habit-name', style: 'color:var(--blue)' }, 'Streak Grace'),
-      el('div', { class: 'habit-meta' }, state.graceEnabled ? '1 miss/week forgiven' : 'Off')));
-  graceRow.onclick = () => { state.graceEnabled = !state.graceEnabled; saveMeta(); render(); };
-  graceRow.onkeydown = onKeyActivate(graceRow.onclick);
-  gp.appendChild(graceRow);
-  view.appendChild(gp);
-
-  view.appendChild(el('div', { class: 'section-header' }, 'Data & Backup'));
-  const g1 = el('div', { class: 'grouped' });
-  const rows = [
-    ['Export JSON', 'Encrypted or plain', exportData],
-    ['Import', 'Restore from file', importData],
-    ['Export CSV', 'For Excel / Sheets', exportCSV],
-    ['Restore Auto-Backup', 'Last daily snapshot', restoreAutoBackup],
-    ['Load sample data', 'Add demo habits + history', loadSampleData]
-  ];
-  for (const [title, sub, fn] of rows){
+  const mkRow = (title, sub, fn) => {
     const r = el('div', { class: 'grouped-row', role: 'button', tabindex: '0' },
       el('div', { class: 'habit-main' },
         el('div', { class: 'habit-name', style: 'color:var(--blue)' }, title),
         el('div', { class: 'habit-meta' }, sub)));
     r.onclick = fn; r.onkeydown = onKeyActivate(fn);
-    g1.appendChild(r);
-  }
+    return r;
+  };
+
+  gp.appendChild(mkRow(state.userName || 'Your Name',
+    state.userName ? 'Tap to change' : 'Get a personalized greeting', openNameForm));
+
+  const themeLabel = { system:'Match system', light:'Light', dark:'Dark' }[state.theme || 'system'];
+  gp.appendChild(mkRow('Appearance', themeLabel, openThemePicker));
+
+  const presetName = state.themePreset === 'custom' ? ((state.customTheme && state.customTheme.name) || 'Custom') :
+    state.themePreset === 'default' ? 'Default' :
+    (window.HABIT_THEMES && window.HABIT_THEMES[state.themePreset] && window.HABIT_THEMES[state.themePreset].name) || 'Default';
+  gp.appendChild(mkRow('Theme', presetName, openThemePresetPicker));
+
+  const weekLabel = state.weekStart === 1 ? 'Monday' : 'Sunday';
+  gp.appendChild(mkRow('Week starts on', weekLabel, openWeekStartPicker));
+
+  gp.appendChild(mkRow('Accent color',
+    state.themePreset !== 'default' ? 'Using theme default' : (state.accentColor || 'Default'),
+    openAccentPicker));
+
+  gp.appendChild(mkRow('Streak Grace', state.graceEnabled ? '1 miss/week forgiven' : 'Off',
+    () => { state.graceEnabled = !state.graceEnabled; saveMeta(); render(); }));
+  view.appendChild(gp);
+
+  view.appendChild(el('div', { class: 'section-header' }, 'Data & Backup'));
+  const g1 = el('div', { class: 'grouped' });
+  g1.appendChild(mkRow('Export JSON', 'Encrypted or plain', exportData));
+  g1.appendChild(mkRow('Import', 'Restore from file', importData));
+  g1.appendChild(mkRow('Export CSV', 'For Excel / Sheets', exportCSV));
+  g1.appendChild(mkRow('Restore Auto-Backup', 'Last daily snapshot', restoreAutoBackup));
+  g1.appendChild(mkRow('Load sample data', 'Add demo habits + history', loadSampleData));
+  g1.appendChild(mkRow('Habit packs', 'Starter habit collections', openPackPicker));
   view.appendChild(g1);
 
-  const g2 = el('div', { class: 'grouped' });
-  const privacyRow = el('div', { class: 'grouped-row', role: 'button', tabindex: '0' },
-    el('div', { class: 'habit-main' },
-      el('div', { class: 'habit-name', style: 'color:var(--blue)' }, 'Privacy'),
-      el('div', { class: 'habit-meta' }, 'Our promise')));
-  privacyRow.onclick = openPrivacy;
-  privacyRow.onkeydown = onKeyActivate(openPrivacy);
-  g2.appendChild(privacyRow);
-  view.appendChild(g2);
+  const instState = installState();
+  if (instState !== 'unsupported'){
+    view.appendChild(el('div', { class: 'section-header' }, 'Home Screen'));
+    const g2 = el('div', { class: 'grouped' });
+    let label, sub;
+    if (instState === 'installed'){ label = 'Installed ✓'; sub = 'Running from home screen'; }
+    else if (instState === 'chromium-ready'){ label = 'Install app'; sub = 'Add to home screen'; }
+    else { label = 'Install app'; sub = 'How to add to home screen'; }
+    g2.appendChild(mkRow(label, sub, triggerInstall));
+    view.appendChild(g2);
+  }
+
+  const g3 = el('div', { class: 'grouped' });
+  g3.appendChild(mkRow('Privacy', 'Our promise', openPrivacy));
+  view.appendChild(g3);
 
   view.appendChild(el('div', { class: 'habit-meta', style: 'text-align:center;padding:28px 20px 8px' },
     `Version ${APP_VERSION} · Data stays on this device`));
 }
 
+/* ---------- install prompt ---------- */
+function isStandaloneMode(){
+  return window.matchMedia('(display-mode: standalone)').matches
+      || (window.navigator.standalone === true);
+}
+function isIOS(){
+  if (/iPad|iPhone|iPod/.test(navigator.userAgent)) return true;
+  if (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent)) return true;
+  return false;
+}
+function installState(){
+  if (isStandaloneMode()) return 'installed';
+  if (deferredInstallPrompt) return 'chromium-ready';
+  if (isIOS()) return 'ios-guide';
+  return 'unsupported';
+}
+async function triggerInstall(){
+  const s = installState();
+  if (s === 'chromium-ready'){
+    deferredInstallPrompt.prompt();
+    const { outcome } = await deferredInstallPrompt.userChoice;
+    deferredInstallPrompt = null;
+    showToast(outcome === 'accepted' ? 'Installed 🎉' : 'Install dismissed');
+    render();
+  } else if (s === 'ios-guide'){
+    openIOSInstallGuide();
+  } else if (s === 'installed'){
+    showToast('Already installed ✓');
+  }
+}
+function openIOSInstallGuide(){
+  _focusRestore = document.activeElement;
+  const c = document.getElementById('modal-content'); c.innerHTML = '';
+  c.appendChild(el('div', { class: 'sheet-header' },
+    el('button', { class: 'sheet-btn', type: 'button', onclick: hideModal }, 'Done'),
+    el('div', { class: 'sheet-title' }, 'Install Habit Tracker')));
+  const iconSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M8 7l4-4 4 4M5 21h14a2 2 0 0 0 2-2V9M3 21a2 2 0 0 0 2-2"/></svg>';
+  c.appendChild(el('div', { class: 'ios-share-icon', html: iconSvg }));
+  const steps = el('div', { class: 'ios-steps' });
+  ['Tap the Share button in Safari', 'Scroll and tap "Add to Home Screen"', 'Tap "Add" in the top right'].forEach((txt, i) => {
+    steps.appendChild(el('div', { class: 'step' },
+      el('div', { class: 'step-num' }, String(i + 1)),
+      el('div', {}, txt)));
+  });
+  c.appendChild(steps);
+  c.appendChild(el('div', { class: 'habit-meta', style: 'text-align:center;padding:10px 4px' },
+    'Your habit data will already be waiting.'));
+  showModal();
+}
+
+/* ---------- theme preset picker + validation + import ---------- */
+const THEME_HEX = /^#[0-9A-Fa-f]{6}$/;
+const THEME_ALPHA = /^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*(?:0?\.\d+|0|1)\s*)?\)$/;
+const THEME_COLOR_KEYS = ['bg','card','text','muted','blue','green','orange','red'];
+const THEME_ALPHA_KEYS = ['sep','fill','tabbar-bg'];
+
+function validateTheme(raw){
+  if (!raw || typeof raw !== 'object') return null;
+  if (typeof raw.name !== 'string' || !raw.name.trim() || raw.name.length > 40) return null;
+  if (!raw.light || !raw.dark || typeof raw.light !== 'object' || typeof raw.dark !== 'object') return null;
+  const out = { name: raw.name.trim(), light: {}, dark: {} };
+  for (const mode of ['light', 'dark']){
+    for (const k of THEME_COLOR_KEYS){
+      const v = raw[mode][k];
+      if (v !== undefined && !THEME_HEX.test(v)) return null;
+      if (v !== undefined) out[mode][k] = v;
+    }
+    for (const k of THEME_ALPHA_KEYS){
+      const v = raw[mode][k];
+      if (v !== undefined && !THEME_HEX.test(v) && !THEME_ALPHA.test(v)) return null;
+      if (v !== undefined) out[mode][k] = v;
+    }
+    const gc = raw[mode].gradColors;
+    if (gc !== undefined){
+      if (!Array.isArray(gc) || gc.length < 2 || gc.length > 4) return null;
+      if (!gc.every(c => THEME_HEX.test(c))) return null;
+      out[mode].gradColors = gc;
+    }
+    if (Object.keys(out[mode]).length === 0) return null;
+  }
+  return out;
+}
+function buildThemeStyle(theme){
+  const css = [];
+  for (const mode of ['light', 'dark']){
+    const p = theme[mode]; if (!p) continue;
+    const rules = [];
+    for (const k of THEME_COLOR_KEYS.concat(THEME_ALPHA_KEYS)){
+      if (p[k]) rules.push(`--${k}:${p[k]};`);
+    }
+    if (p.gradColors && p.gradColors.length >= 2){
+      const stops = p.gradColors.map((c, i) =>
+        c + ' ' + Math.round(i * 100 / (p.gradColors.length - 1)) + '%').join(',');
+      rules.push(`--grad:linear-gradient(135deg,${stops});`);
+    }
+    if (rules.length){
+      css.push(':root' + (mode === 'dark' ? '[data-theme="dark"]' : '[data-theme="light"]') + '{' + rules.join('') + '}');
+    }
+  }
+  return css.join('\n');
+}
+function injectThemeStyle(presetId){
+  let style = document.getElementById('theme-override');
+  if (!style){
+    style = document.createElement('style');
+    style.id = 'theme-override';
+    document.head.appendChild(style);
+  }
+  if (presetId === 'default'){ style.textContent = ''; return; }
+  let theme = null;
+  if (presetId === 'custom' && state.customTheme) theme = state.customTheme;
+  else if (window.HABIT_THEMES && window.HABIT_THEMES[presetId]) theme = window.HABIT_THEMES[presetId];
+  if (!theme){ style.textContent = ''; return; }
+  style.textContent = buildThemeStyle(theme);
+}
+function applyThemePreset(presetId){
+  state.themePreset = presetId;
+  if (presetId !== 'default'){
+    state.accentColor = '';
+    document.documentElement.style.removeProperty('--blue');
+  }
+  saveMeta();
+  injectThemeStyle(presetId);
+  render();
+}
+function openThemePresetPicker(){
+  _focusRestore = document.activeElement;
+  const c = document.getElementById('modal-content'); c.innerHTML = '';
+  c.appendChild(el('div', { class: 'sheet-header' },
+    el('button', { class: 'sheet-btn', type: 'button', onclick: hideModal }, 'Cancel'),
+    el('div', { class: 'sheet-title' }, 'Theme'),
+    el('button', { class: 'sheet-btn primary', type: 'button', onclick: hideModal }, 'Done')));
+
+  const g = el('div', { class: 'grouped', style: 'margin:0' });
+
+  const defaultRow = el('div', { class: 'grouped-row', role: 'button', tabindex: '0' },
+    el('div', { class: 'habit-main' }, el('div', { class: 'habit-name' }, 'Default')));
+  if (state.themePreset === 'default' || !state.themePreset) defaultRow.appendChild(el('span', { style: 'color:var(--blue);font-weight:700;font-size:18px' }, '✓'));
+  defaultRow.onclick = () => { applyThemePreset('default'); hideModal(); };
+  g.appendChild(defaultRow);
+
+  const themes = window.HABIT_THEMES || {};
+  for (const [id, theme] of Object.entries(themes)){
+    const row = el('div', { class: 'grouped-row', role: 'button', tabindex: '0' });
+    const main = el('div', { class: 'habit-main' },
+      el('div', { class: 'habit-name' }, theme.name));
+    row.appendChild(main);
+    const dots = el('div', { class: 'theme-dots' });
+    const lp = theme.light;
+    if (lp.bg) dots.appendChild(el('div', { class: 'theme-dot', style: `background:${lp.bg}; border:1px solid var(--sep)` }));
+    if (lp.blue) dots.appendChild(el('div', { class: 'theme-dot', style: `background:${lp.blue}` }));
+    if (lp.green) dots.appendChild(el('div', { class: 'theme-dot', style: `background:${lp.green}` }));
+    row.appendChild(dots);
+    if (state.themePreset === id) row.appendChild(el('span', { style: 'color:var(--blue);font-weight:700;font-size:18px;margin-left:8px' }, '✓'));
+    row.onclick = () => { applyThemePreset(id); hideModal(); };
+    g.appendChild(row);
+  }
+
+  if (state.customTheme){
+    const customRow = el('div', { class: 'grouped-row', role: 'button', tabindex: '0' },
+      el('div', { class: 'habit-main' },
+        el('div', { class: 'habit-name' }, state.customTheme.name || 'Custom')));
+    if (state.themePreset === 'custom') customRow.appendChild(el('span', { style: 'color:var(--blue);font-weight:700;font-size:18px' }, '✓'));
+    customRow.onclick = () => { applyThemePreset('custom'); hideModal(); };
+    g.appendChild(customRow);
+  }
+  c.appendChild(g);
+
+  const importBtn = el('button', { class: 'btn secondary', type: 'button', style: 'margin-top:16px' }, 'Import theme JSON…');
+  importBtn.onclick = importThemeJSON;
+  c.appendChild(importBtn);
+
+  if (state.customTheme){
+    const rmBtn = el('button', { class: 'btn danger', type: 'button', style: 'margin-top:10px' }, 'Remove custom theme');
+    rmBtn.onclick = () => {
+      state.customTheme = null;
+      if (state.themePreset === 'custom') state.themePreset = 'default';
+      saveMeta(); injectThemeStyle(state.themePreset); hideModal(); render();
+      showToast('Custom theme removed');
+    };
+    c.appendChild(rmBtn);
+  }
+  showModal();
+}
+function importThemeJSON(){
+  const input = document.createElement('input');
+  input.type = 'file'; input.accept = 'application/json';
+  input.addEventListener('change', () => {
+    const file = input.files[0]; if (!file) return;
+    if (file.size > 50 * 1024) { alert('Theme file too large (max 50KB).'); return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(reader.result);
+        const clean = validateTheme(parsed);
+        if (!clean) throw new Error('Invalid theme schema');
+        state.customTheme = clean;
+        state.themePreset = 'custom';
+        state.accentColor = '';
+        saveMeta();
+        injectThemeStyle('custom');
+        hideModal(); render();
+        showToast(`Theme "${clean.name}" applied`);
+      } catch (e) { alert('Theme import failed: ' + e.message); }
+    };
+    reader.readAsText(file);
+  });
+  input.click();
+}
+
+/* ---------- habit pack picker ---------- */
+function openPackPicker(){
+  _focusRestore = document.activeElement;
+  const c = document.getElementById('modal-content'); c.innerHTML = '';
+  c.appendChild(el('div', { class: 'sheet-header' },
+    el('button', { class: 'sheet-btn', type: 'button', onclick: hideModal }, 'Cancel'),
+    el('div', { class: 'sheet-title' }, 'Habit packs'),
+    el('button', { class: 'sheet-btn primary', type: 'button', onclick: hideModal }, 'Done')));
+
+  const packs = window.HABIT_PACKS || [];
+  if (!packs.length){
+    c.appendChild(el('div', { class: 'empty' }, 'No packs available'));
+    showModal(); return;
+  }
+  const g = el('div', { class: 'grouped', style: 'margin:0' });
+  for (const p of packs){
+    const row = el('div', { class: 'grouped-row', role: 'button', tabindex: '0' },
+      el('div', { class: 'habit-main' },
+        el('div', { class: 'habit-name' }, p.name),
+        el('div', { class: 'habit-meta' }, p.description + ' · ' + p.habits.length + ' habits')));
+    row.onclick = () => {
+      const today = todayDate();
+      let added = 0;
+      for (const hDef of p.habits){
+        const h = {
+          name: hDef.name,
+          icon: hDef.icon || '',
+          color: hDef.color || COLORS[state.habits.length % COLORS.length],
+          type: hDef.type || 'daily',
+          timeOfDay: hDef.timeOfDay || 'anytime',
+          id: newId(),
+          order: state.habits.length,
+          startDate: formatLocalDate(today),
+          customTarget: 4,
+          specificDays: [1,2,3,4,5],
+          archived: false,
+          paused: false
+        };
+        state.habits.push(h);
+        added++;
+      }
+      saveMeta(); hideModal(); render();
+      showToast(`Added ${added} habits from ${p.name}`);
+    };
+    g.appendChild(row);
+  }
+  c.appendChild(g);
+  showModal();
+}
+
+/* ---------- existing pickers (from Batch 2, preserved) ---------- */
 function openNameForm(){
   _focusRestore = document.activeElement;
   const c = document.getElementById('modal-content'); c.innerHTML = '';
@@ -1570,9 +2164,9 @@ function loadSampleData(){
   if (state.habits.length > 0 && !confirm('Add sample habits on top of your existing ones?')) return;
   const today = todayDate();
   const samples = [
-    { name: 'Drink water', icon: '💧', color: '#00C7BE', type: 'daily' },
-    { name: 'Read', icon: '📚', color: '#FF9500', type: 'daily' },
-    { name: 'Exercise', icon: '💪', color: '#FF3B30', type: 'weekdays' }
+    { name: 'Drink water', icon: '💧', color: '#00C7BE', type: 'daily', timeOfDay: 'anytime' },
+    { name: 'Read', icon: '📚', color: '#FF9500', type: 'daily', timeOfDay: 'evening' },
+    { name: 'Exercise', icon: '💪', color: '#FF3B30', type: 'weekdays', timeOfDay: 'morning' }
   ];
   for (const s of samples){
     const id = newId();
@@ -1611,16 +2205,25 @@ function runSelfTest(){
     check('newId defined', typeof newId === 'function');
     check('migrateAccent defined', typeof migrateAccent === 'function');
     check('applyAccent defined', typeof applyAccent === 'function');
+    check('applyThemePreset defined', typeof applyThemePreset === 'function');
+    check('injectThemeStyle defined', typeof injectThemeStyle === 'function');
+    check('validateTheme defined', typeof validateTheme === 'function');
+    check('buildThemeStyle defined', typeof buildThemeStyle === 'function');
+    check('currentTimeSlot defined', typeof currentTimeSlot === 'function');
+    check('isStandaloneMode defined', typeof isStandaloneMode === 'function');
+    check('installState defined', typeof installState === 'function');
+    check('computeBestDayOfWeek defined', typeof computeBestDayOfWeek === 'function');
+    check('computeMostConsistent defined', typeof computeMostConsistent === 'function');
     check('state has weekStart', typeof state.weekStart === 'number');
     check('COLORS length', COLORS.length === 10);
     check('TYPES includes custom_week', TYPES.includes('custom_week'));
+    check('SLOT_ORDER has 4 slots', SLOT_ORDER.length === 4);
     check('snapshot exists', typeof localStorage.getItem(AUTOBACKUP_TIME) === 'string' || localStorage.getItem(AUTOBACKUP_TIME) === null);
     const fmt = formatLocalDate(new Date(2025, 0, 15));
     check('formatLocalDate', fmt === '2025-01-15');
     check('sanitizeName strips newlines', sanitizeName('a\nb') === 'a b');
     check('csvCell prefixes =', csvCell('=SUM(1+1)') === '"\'=SUM(1+1)"');
     check('icsEscape commas', icsEscape('a,b') === 'a\\,b');
-    // Batch 2 new checks
     const id1 = newId(), id2 = newId();
     check('newId returns non-empty string', typeof id1 === 'string' && id1.length > 0);
     check('newId returns unique values', id1 !== id2);
@@ -1631,6 +2234,12 @@ function runSelfTest(){
     check('migrateAccent("") → ""', migrateAccent('') === '');
     check('migrateAccent(undefined) → ""', migrateAccent(undefined) === '');
     check('migrateAccent(null) → ""', migrateAccent(null) === '');
+    check('validateTheme rejects null', validateTheme(null) === null);
+    check('validateTheme rejects missing name', validateTheme({ light:{}, dark:{} }) === null);
+    check('validateTheme accepts valid', validateTheme({ name:'X', light:{ bg:'#000000' }, dark:{ bg:'#FFFFFF' } }) !== null);
+    check('validateTheme rejects bad hex', validateTheme({ name:'X', light:{ bg:'red' }, dark:{ bg:'#FFFFFF' } }) === null);
+    check('validateTheme rejects url', validateTheme({ name:'X', light:{ bg:'url(evil)' }, dark:{ bg:'#FFFFFF' } }) === null);
+    check('currentTimeSlot returns valid slot', ['morning','afternoon','evening'].includes(currentTimeSlot()));
   } catch (e) {
     results.push({ name: 'throw during test: ' + e.message, pass: false });
   }
@@ -1654,6 +2263,8 @@ function checkDayRollover(){
   if (document.visibilityState !== 'visible') return;
   if (dayKey(todayDate()) !== _lastDayKey){
     _lastDayKey = dayKey(todayDate());
+    _moreExpanded = false;
+    _doneExpanded = false;
     autoBackup();
     render();
   }
@@ -1665,6 +2276,7 @@ function init(){
   loadMeta();
   applyTheme(state.theme || 'system');
   applyAccent(state.accentColor);
+  injectThemeStyle(state.themePreset || 'default');
   checkAutoBackup();
 
   const params = new URLSearchParams(window.location.search);
@@ -1679,7 +2291,11 @@ function init(){
   } catch (e) {}
 
   document.querySelectorAll('#tabs .tab').forEach(t => {
-    t.onclick = () => { currentView = t.dataset.view; render(); };
+    t.onclick = () => {
+      currentView = t.dataset.view;
+      if (currentView === 'today') { _moreExpanded = false; _doneExpanded = false; }
+      render();
+    };
   });
   document.getElementById('btnAdd').onclick = () => openHabitForm(null);
   document.querySelector('#modal .modal-backdrop').onclick = hideModal;

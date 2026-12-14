@@ -1,8 +1,23 @@
-const CACHE = 'habit-tracker-v12';
-const ASSETS = ['./', './index.html', './theme.js', './styles.css', './app.js', './manifest.json', './icon.svg', './icon-180.png'];
+const CACHE = 'habit-tracker-v14';
+const ASSETS = [
+  './',
+  './index.html',
+  './theme.js',
+  './themes.js',
+  './packs.js',
+  './styles.css',
+  './app.js',
+  './manifest.json',
+  './icon.svg',
+  './icon-180.png'
+];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(
+    caches.open(CACHE)
+      .then(c => c.addAll(ASSETS))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', (e) => {
