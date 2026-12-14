@@ -8,6 +8,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Habits">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-9h8F6Z2V1S1K1p8Q0J1B5y3T2z3G4x5W6v7U8t9R0s='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self';">
 <title>Habit Tracker</title>
 <script>
 /* Apply theme before CSS paints to avoid a flash */
@@ -19,8 +20,8 @@
       ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
       : pref;
     document.documentElement.setAttribute('data-theme', resolved);
-    var tc = document.querySelector('meta[name="theme-color"]');
-    if(tc) tc.setAttribute('content', resolved === 'dark' ? '#000000' : '#F2F2F7');
+    var accent = m.accentColor || '#007AFF';
+    document.documentElement.style.setProperty('--blue', accent);
   }catch(e){}
 })();
 </script>
@@ -31,7 +32,7 @@
 <body>
 <div id="app">
   <div id="update-banner" class="update-banner hidden">
-    <span>A new version is available.</span>
+    <span id="update-text">A new version is available.</span>
     <button id="btnRefresh" type="button">Refresh</button>
   </div>
   
@@ -54,19 +55,19 @@
   <main id="view"></main>
 
   <nav id="tabs">
-    <button data-view="today" class="tab active">
+    <button data-view="today" class="tab active" aria-label="Today view">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="9"/><path d="M8.5 12.2l2.5 2.5 4.5-5"/>
       </svg>
       <span>Today</span>
     </button>
-    <button data-view="stats" class="tab">
+    <button data-view="stats" class="tab" aria-label="Stats view">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M6 19V11M12 19V5M18 19v-6"/>
       </svg>
       <span>Stats</span>
     </button>
-    <button data-view="settings" class="tab">
+    <button data-view="settings" class="tab" aria-label="Settings view">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="3"/>
         <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
@@ -82,6 +83,8 @@
     <div id="modal-content"></div>
   </div>
 </div>
+
+<canvas id="confetti-canvas" style="position:fixed;inset:0;pointer-events:none;z-index:100;display:none;"></canvas>
 
 <script src="./app.js"></script>
 </body>
