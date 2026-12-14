@@ -317,6 +317,8 @@ async function main() {
     const uxToggle = uxHabit.getByRole('button', { name: 'Mark Read 10 pages done' });
     await uxToggle.focus();
     await uxPage.keyboard.press('Space');
+    // Completed habits are collapsed under the "Done today" expander.
+    await uxPage.locator('#done-count-btn').click();
     const uxCompletedToggle = uxPage.getByRole('button', { name: 'Mark Read 10 pages not done' });
     await uxCompletedToggle.waitFor();
     assert.equal(await uxCompletedToggle.getAttribute('aria-pressed'), 'true');
