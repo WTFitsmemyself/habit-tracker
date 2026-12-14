@@ -58,6 +58,17 @@ async function main() {
     // Build reproducible, non-personal demo content using the actual app UI.
     await page.locator('#tabs [data-view="settings"]').click();
     await page.locator('#view .grouped-row').filter({ hasText: 'Load sample data' }).click();
+    // Wait until the success toast has fully disappeared from the capture.
+    await page.locator('.toast').waitFor({ state: 'detached' });
+    // The demo dataset is synthetic. Mark it as recently backed up to keep the
+    // first-run reminder out of product screenshots without changing app code.
+    await page.evaluate(() => {
+      const key = 'ht:meta:v1';
+      const meta = JSON.parse(localStorage.getItem(key) || '{}');
+      meta.lastBackupAt = Date.now();
+      localStorage.setItem(key, JSON.stringify(meta));
+    });
+    await page.reload({ waitUntil: 'networkidle' });
 
     const outputDir = path.join(process.cwd(), 'docs', 'screenshots');
     fs.mkdirSync(outputDir, { recursive: true });
