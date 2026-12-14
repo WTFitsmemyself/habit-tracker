@@ -19,7 +19,7 @@ jobs:
         run: npx --yes eslint@8 app.js theme.js sw.js
       - name: Verify critical functions exist
         run: |
-          for fn in "function render" "function checkAutoBackup" "function openThemePicker" "function openWeekStartPicker" "function moveHabit"; do
+          for fn in "function render" "function checkAutoBackup" "function openThemePicker" "function openWeekStartPicker" "function moveHabit" "function newId" "function migrateAccent"; do
             if ! grep -q "$fn" app.js; then
               echo "MISSING: $fn"
               exit 1

@@ -31,7 +31,6 @@ body{
 }
 #app{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}
 
-/* Update Banner */
 .update-banner{
   background:var(--blue); color:#fff; padding:12px 16px;
   display:flex; justify-content:space-between; align-items:center;
@@ -43,7 +42,6 @@ body{
   padding:6px 12px; border-radius:8px; font-weight:600; cursor:pointer; min-height:44px;
 }
 
-/* Backup Overdue Banner */
 .backup-banner{
   background:rgba(255,149,0,.15); border:1px solid rgba(255,149,0,.3);
   color:var(--orange); border-radius:12px; padding:12px 16px;
@@ -53,7 +51,6 @@ body{
 }
 .backup-banner:active{background:rgba(255,149,0,.25)}
 
-/* Top bar */
 #topbar{
   position:sticky; top:0; z-index:5;
   display:flex; align-items:center; justify-content:space-between;
@@ -84,7 +81,6 @@ body{
 
 #view{flex:1;padding:4px 16px 120px;overflow-x:hidden;min-width:0}
 
-/* Section headers */
 .section-header{
   font-size:13px;font-weight:600;color:var(--muted);
   text-transform:uppercase;letter-spacing:.4px;
@@ -92,7 +88,6 @@ body{
 }
 .section-header:first-child{margin-top:8px}
 
-/* Grouped list */
 .grouped{background:var(--card);border-radius:var(--radius);overflow:hidden}
 .grouped-row{
   display:flex;align-items:center;gap:12px;
@@ -107,7 +102,6 @@ body{
 .grouped-row:active{background:var(--fill)}
 .grouped-row.no-press:active{background:transparent}
 
-/* Habit avatar */
 .habit-avatar{
   width:40px;height:40px;border-radius:11px;
   display:grid;place-items:center;flex-shrink:0;
@@ -118,7 +112,6 @@ body{
 .habit-avatar.sm{width:30px;height:30px;border-radius:8px;font-size:13px}
 .habit-avatar.sm.has-icon{font-size:17px}
 
-/* Habit row */
 .habit-main{flex:1;min-width:0}
 .habit-name{
   font-size:16px;font-weight:600;
@@ -151,7 +144,6 @@ body{
 .trend span.amber{background:var(--orange)}
 .trend span.red{background:var(--red)}
 
-/* Hero */
 .hero{
   background:var(--grad); border-radius:20px; padding:22px 20px;
   color:#fff; position:relative; overflow:hidden; margin-top:8px;
@@ -175,7 +167,6 @@ body{
   font-size:14px;line-height:1.5; opacity:.95;position:relative; font-style:italic;
 }
 
-/* Week ring card */
 .ring-card{
   background:var(--card); border-radius:var(--radius); padding:18px;
   display:flex; align-items:center; gap:18px; margin-top:12px; min-width:0;
@@ -190,7 +181,6 @@ body{
 .ring-title{font-size:19px;font-weight:700;letter-spacing:-.3px}
 .ring-detail{font-size:14px;color:var(--muted);margin-top:3px}
 
-/* Heatmap */
 .heatmap-card{ background:var(--card); border-radius:var(--radius); padding:16px; margin-top:12px; overflow:hidden; width:100%; }
 .heatmap-header{ display:flex;align-items:center;justify-content:space-between; margin-bottom:12px; }
 .heatmap-title{ font-size:16px;font-weight:700; letter-spacing:-.2px; flex:1;text-align:center; }
@@ -224,17 +214,14 @@ body{
 .heatmap-legend-box[data-level="3"]{background:rgba(52,199,89,.8)}
 .heatmap-legend-box[data-level="4"]{background:var(--green)}
 
-/* Habit strip */
 .habit-strip{ display:flex; gap:2px; margin-top:10px; width:100%; overflow:hidden; min-width:0; }
 .strip-box{ flex:1 1 0; min-width:0; height:6px; border-radius:2px; background:var(--fill); transition:background .15s; }
 .strip-box.off{opacity:.35}
 .strip-box.future{opacity:.2}
 
-/* Empty state */
 .empty{ color:var(--muted);text-align:center;padding:60px 20px; font-size:15px;line-height:1.7; }
 .empty-emoji{font-size:48px;display:block;margin-bottom:12px}
 
-/* Starter Templates */
 .template-grid { display:flex; flex-wrap:wrap; gap:10px; justify-content:center; margin-top:18px; }
 .template-btn { 
   background:var(--card); border:1px solid var(--sep); border-radius:12px; 
@@ -244,7 +231,6 @@ body{
 }
 .template-btn:active { transform:scale(.96); background:var(--fill); }
 
-/* Tabs */
 #tabs{
   position:fixed;bottom:0;left:0;right:0;z-index:6; display:flex;
   padding:6px 8px calc(6px + env(safe-area-inset-bottom));
@@ -259,7 +245,6 @@ body{
 .tab svg{width:26px;height:26px}
 .tab.active{color:var(--blue)}
 
-/* Modal */
 .modal{ position:fixed;inset:0;z-index:20; display:flex;align-items:flex-end;justify-content:center; }
 .modal.hidden{display:none}
 .modal-backdrop{position:absolute;inset:0;background:rgba(0,0,0,.4)}
@@ -287,7 +272,6 @@ select{
   background-repeat:no-repeat; background-position:right 10px center; background-size:20px; padding-right:36px;
 }
 
-/* Icon grid */
 .icon-grid{ display:grid; grid-template-columns:repeat(auto-fill, minmax(48px, 1fr)); gap:6px; margin-top:6px; }
 .icon-option{
   aspect-ratio:1; border-radius:10px; background:var(--fill);
@@ -307,6 +291,33 @@ select{
 .swatch:active{transform:scale(.9)}
 .swatch.sel{border-color:var(--text);box-shadow:0 0 0 3px var(--bg) inset}
 
+/* Accent picker (merged from style.css) */
+.accent-grid {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 4px 12px;
+}
+.accent-swatch {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 3px solid transparent;
+  cursor: pointer;
+  padding: 0;
+  min-width: 44px;
+}
+.accent-swatch.sel { border-color: var(--text); }
+.accent-custom {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+.accent-custom input {
+  flex: 1;
+}
+
 .btn{
   display:block;width:100%;padding:14px; border-radius:10px;border:0;
   background:var(--blue);color:#fff; font-size:17px;font-weight:600;font-family:inherit;
@@ -319,7 +330,6 @@ select{
 .row-actions{display:flex;gap:10px;margin-top:14px}
 .row-actions .btn{flex:1;margin-top:0}
 
-/* Calendar */
 .cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:14px}
 .cal .dow{ font-size:11px;color:var(--muted);font-weight:600; text-align:center;padding-bottom:4px;text-transform:uppercase; min-width:0; }
 .cal .day{
@@ -339,7 +349,6 @@ select{
   content:''; position:absolute; bottom:2px; width:4px; height:4px; border-radius:50%; background:var(--blue);
 }
 
-/* Toast */
 .toast{
   position:fixed;bottom:110px;left:50%; transform:translateX(-50%) translateY(20px);
   background:rgba(20,20,25,.94); color:#fff;padding:11px 20px;
@@ -355,7 +364,6 @@ select{
   padding:6px 10px; border-radius:6px; font-weight:700; cursor:pointer; font-size:13px; min-height:44px;
 }
 
-/* Accessibility & Swipe */
 button:focus-visible, [role="button"]:focus-visible, [tabindex="0"]:focus-visible {
   outline: 3px solid var(--blue); outline-offset: 2px; border-radius: inherit;
 }
@@ -367,7 +375,6 @@ button:focus-visible, [role="button"]:focus-visible, [tabindex="0"]:focus-visibl
 .swipe-done { background:rgba(52,199,89,0.1) !important; }
 .swipe-skip { background:rgba(255,59,48,0.1) !important; }
 
-/* Small-screen tuning */
 @media (max-width: 360px){
   .heatmap-card{padding:12px}
   .heatmap-grid{gap:3px}

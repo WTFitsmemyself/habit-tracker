@@ -6,7 +6,15 @@
       ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
       : pref;
     document.documentElement.setAttribute('data-theme', resolved);
-    var accent = (typeof m.accentColor === 'string' && /^#[0-9A-Fa-f]{6}$/.test(m.accentColor)) ? m.accentColor : '#007AFF';
-    document.documentElement.style.setProperty('--blue', accent);
+    /* Only set --blue if the user explicitly chose a non-default accent.
+       An empty / #007AFF accent falls through to CSS defaults:
+         light: --blue #007AFF
+         dark:  --blue #0A84FF
+       That's what makes dark mode use the right blue. */
+    if (typeof m.accentColor === 'string'
+        && /^#[0-9A-Fa-f]{6}$/.test(m.accentColor)
+        && m.accentColor.toLowerCase() !== '#007aff') {
+      document.documentElement.style.setProperty('--blue', m.accentColor);
+    }
   } catch(e){}
 })();

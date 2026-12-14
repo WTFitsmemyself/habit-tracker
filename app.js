@@ -74,7 +74,7 @@ const QUOTES = [
 
 let state = {
   version: APP_VERSION, habits: [], userName: '', theme: 'system',
-  weekStart: 1, lastBackupAt: null, accentColor: '#007AFF',
+  weekStart: 1, lastBackupAt: null, accentColor: '',
   graceEnabled: false, graceUsed: {}
 };
 let currentView = 'today';
@@ -123,9 +123,18 @@ async function decryptData(encObj, password) {
 /* ---------- helpers ---------- */
 function sanitizeColor(c) { return (typeof c === 'string' && /^#[0-9A-Fa-f]{6}$/.test(c)) ? c : COLORS[0]; }
 function sanitizeAccent(c) { return (typeof c === 'string' && /^#[0-9A-Fa-f]{6}$/.test(c)) ? c : '#007AFF'; }
+function migrateAccent(raw) {
+  if (typeof raw === 'string' && /^#[0-9A-Fa-f]{6}$/.test(raw) && raw.toLowerCase() !== '#007aff') return raw;
+  return '';
+}
 function sanitizeName(s) {
   if (typeof s !== 'string') return '';
   return s.replace(/[\x00-\x1F\x7F-\x9F]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+}
+function newId() {
+  return (typeof crypto !== 'undefined' && crypto.randomUUID)
+    ? crypto.randomUUID()
+    : 'h' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 }
 function formatLocalDate(d) {
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
@@ -159,7 +168,7 @@ function loadMeta(){
       theme: ['system','light','dark'].includes(parsed.theme) ? parsed.theme : 'system',
       weekStart: [0,1].includes(parsed.weekStart) ? parsed.weekStart : 1,
       lastBackupAt: typeof parsed.lastBackupAt === 'number' ? parsed.lastBackupAt : null,
-      accentColor: sanitizeAccent(parsed.accentColor || '#007AFF'),
+      accentColor: migrateAccent(parsed.accentColor),
       graceEnabled: !!parsed.graceEnabled,
       graceUsed: sanitizeGraceUsed(parsed.graceUsed)
     };
@@ -247,9 +256,11 @@ function applyTheme(pref){
   if (tc) tc.setAttribute('content', resolved === 'dark' ? '#000000' : '#F2F2F7');
 }
 function applyAccent(color){
-  state.accentColor = sanitizeAccent(color);
+  const cleaned = migrateAccent(color);
+  state.accentColor = cleaned;
   saveMeta();
-  document.documentElement.style.setProperty('--blue', state.accentColor);
+  if (cleaned) document.documentElement.style.setProperty('--blue', cleaned);
+  else document.documentElement.style.removeProperty('--blue');
 }
 
 /* ---------- schedule logic ---------- */
@@ -596,7 +607,7 @@ function sanitizeImport(parsed){
       userName: sanitizeName(parsed.meta.userName),
       theme: ['system','light','dark'].includes(parsed.meta.theme) ? parsed.meta.theme : 'system',
       weekStart: [0,1].includes(parsed.meta.weekStart) ? parsed.meta.weekStart : 1,
-      accentColor: sanitizeAccent(parsed.meta.accentColor || '#007AFF'),
+      accentColor: migrateAccent(parsed.meta.accentColor),
       lastBackupAt: null,
       graceEnabled: !!parsed.meta.graceEnabled,
       graceUsed: sanitizeGraceUsed(parsed.meta.graceUsed)
@@ -856,7 +867,7 @@ function renderToday(view){
   const active = state.habits.filter(h => !h.archived).sort((a, b) => a.order - b.order);
   const archived = state.habits.filter(h => h.archived).sort((a, b) => a.order - b.order);
 
-  if (!state.lastBackupAt || (Date.now() - state.lastBackupAt > 7 * 86400000)){
+  if (active.length > 0 && (!state.lastBackupAt || (Date.now() - state.lastBackupAt > 7 * 86400000))){
     const banner = el('div', { class: 'backup-banner', role: 'button', tabindex: '0' },
       el('span', {}, '⚠️ Backup overdue'), el('span', {}, 'Tap to export'));
     banner.onclick = exportData;
@@ -872,7 +883,7 @@ function renderToday(view){
       const btn = el('button', { class: 'template-btn', type: 'button' },
         el('span', {}, t.icon), el('span', {}, t.name));
       btn.onclick = () => {
-        const h = { ...t, id: crypto.randomUUID(), order: state.habits.length, startDate: formatLocalDate(new Date()), customTarget: 4, specificDays: [1,2,3,4,5] };
+        const h = { ...t, id: newId(), order: state.habits.length, startDate: formatLocalDate(new Date()), customTarget: 4, specificDays: [1,2,3,4,5] };
         state.habits.push(h); saveMeta(); render(); fireConfetti();
       };
       grid.appendChild(btn);
@@ -922,10 +933,15 @@ function renderHero(doneCount, totalCount, isEmpty){
   const h = new Date().getHours();
   const g = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
   const name = state.userName ? ', ' + state.userName : '';
+  let statusText;
+  if (isEmpty) statusText = 'Add a habit ✨';
+  else if (totalCount === 0) statusText = 'Rest day — nothing scheduled';
+  else if (doneCount === totalCount) statusText = 'All done today! 🎉';
+  else statusText = `${doneCount} of ${totalCount} done`;
   return el('div', { class: 'hero' },
     el('div', { class: 'hero-greeting' }, `${g}${name} ☀️`),
     el('div', { class: 'hero-date' }, new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })),
-    el('div', { class: 'hero-status' }, isEmpty ? 'Add a habit ✨' : doneCount === totalCount ? 'All done today! 🎉' : `${doneCount} of ${totalCount} done`),
+    el('div', { class: 'hero-status' }, statusText),
     el('div', { class: 'hero-quote' }, `“${QUOTES[Math.floor(Date.now() / 86400000) % QUOTES.length]}”`)
   );
 }
@@ -981,26 +997,36 @@ function renderHabitRow(h, today, y, m){
   toggle.onclick = (ev) => { ev.stopPropagation(); toggleDay(h.id, today); };
   row.appendChild(toggle);
 
-  let startX = 0, curX = 0;
-  row.addEventListener('touchstart', e => { startX = e.touches[0].clientX; row.classList.add('swiping'); }, { passive: true });
+  /* Swipe */
+  let startX = 0, curX = 0, swiped = false;
+  row.addEventListener('touchstart', e => {
+    startX = e.touches[0].clientX; curX = 0; swiped = false;
+    row.classList.add('swiping');
+  }, { passive: true });
   row.addEventListener('touchmove', e => {
     curX = e.touches[0].clientX - startX;
     if (Math.abs(curX) > 10){
+      swiped = true;
       row.style.transform = `translateX(${Math.max(-80, Math.min(80, curX))}px)`;
       if (curX > 40) row.classList.add('swipe-done');
       if (curX < -40) row.classList.add('swipe-skip');
     }
   }, { passive: true });
-  row.addEventListener('touchend', () => {
+  row.addEventListener('touchend', (e) => {
     row.classList.remove('swiping');
+    if (Math.abs(curX) > 10) e.preventDefault();
     if (curX > 50 && !done) toggleDay(h.id, today);
     else if (curX < -50 && done) toggleDay(h.id, today);
     row.style.transform = '';
     row.classList.remove('swipe-done', 'swipe-skip');
     curX = 0;
+    if (swiped) setTimeout(() => { swiped = false; }, 50);
   });
 
-  row.onclick = () => openCalendar(h.id);
+  row.onclick = (e) => {
+    if (swiped){ e.stopPropagation(); swiped = false; return; }
+    openCalendar(h.id);
+  };
   row.onkeydown = onKeyActivate(() => openCalendar(h.id));
   return row;
 }
@@ -1013,16 +1039,22 @@ function toggleDay(habitId, date){
   const wasDone = getBit(mask, idx) === 1;
   saveMonth(h.id, y, m, setBit(mask, idx, wasDone ? 0 : 1));
   haptic(12);
+
+  const undo = () => { saveMonth(h.id, y, m, mask); render(); };
+
   if (!wasDone){
     checkMilestone(h, date);
     const scheduled = state.habits.filter(x => !x.archived && isScheduledOn(x, date));
-    if (scheduled.length > 0 && scheduled.every(x => getBit(loadMonth(x.id, y, m), idx) === 1)){
-      fireConfetti(); showToast('🎉 All habits done for today!');
+    const allDone = scheduled.length > 0 && scheduled.every(x => getBit(loadMonth(x.id, y, m), idx) === 1);
+    if (allDone){
+      fireConfetti();
+      showToast('🎉 All done for today!', 'Undo', undo);
+    } else {
+      showToast(`✓ ${h.name}`, 'Undo', undo);
     }
+  } else {
+    showToast(`Unmarked ${h.name}`, 'Undo', undo);
   }
-  showToast(wasDone ? `Unmarked ${h.name}` : `✓ ${h.name}`, 'Undo', () => {
-    saveMonth(h.id, y, m, mask); render();
-  });
   render();
 }
 
@@ -1166,6 +1198,34 @@ function openCalendar(habitId){
       grid.appendChild(cell);
     }
     c.appendChild(grid);
+
+    /* Daily Note (regression fix) */
+    const dim = daysInMonth(y, m);
+    const noteDate = new Date(y, m, Math.min(today.getDate(), dim));
+    const dateStr = formatLocalDate(noteDate);
+    const hasNote = !!localStorage.getItem(noteKey(h.id, dateStr));
+    c.appendChild(el('div', { class: 'section-header', style: 'margin-top:20px' }, 'Daily Note'));
+    c.appendChild(el('div', { class: 'habit-meta', style: 'margin-bottom:8px' },
+      `Note for ${noteDate.toDateString()}${hasNote ? ' · saved' : ''}`));
+    const noteVal = localStorage.getItem(noteKey(h.id, dateStr)) || '';
+    const textarea = el('textarea', {
+      rows: '2', placeholder: 'How did it go? Any blockers?',
+      style: 'resize:none', 'aria-label': 'Daily note'
+    });
+    textarea.value = noteVal;
+    const saveNoteBtn = el('button', {
+      class: 'btn secondary', type: 'button',
+      style: 'margin-top:10px; padding:10px'
+    }, 'Save Note');
+    saveNoteBtn.onclick = () => {
+      const v = textarea.value.trim();
+      if (v) localStorage.setItem(noteKey(h.id, dateStr), v);
+      else localStorage.removeItem(noteKey(h.id, dateStr));
+      showToast('Note saved');
+      draw();
+    };
+    c.appendChild(textarea);
+    c.appendChild(saveNoteBtn);
   }
   draw(); showModal();
 }
@@ -1175,7 +1235,7 @@ function openHabitForm(habit){
   _focusRestore = document.activeElement;
   const isEdit = !!habit;
   const draft = habit ? { ...habit, specificDays: habit.specificDays ? [...habit.specificDays] : [] } : {
-    id: crypto.randomUUID ? crypto.randomUUID() : 'h' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    id: newId(),
     name: '', color: COLORS[state.habits.length % COLORS.length], type: 'daily',
     order: state.habits.reduce((mx, h) => Math.max(mx, h.order), -1) + 1,
     archived: false, icon: '', startDate: formatLocalDate(new Date()), paused: false,
@@ -1187,7 +1247,8 @@ function openHabitForm(habit){
     if (!nameInput.value.trim()) return;
     draft.name = sanitizeName(nameInput.value);
     draft.type = select.value;
-    draft.startDate = startInput.value;
+    const rawDate = startInput.value;
+    draft.startDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : formatLocalDate(new Date());
     if (draft.type === 'custom_week') draft.customTarget = Math.max(1, Math.min(7, parseInt(targetInput.value, 10) || 1));
     if (isEdit) state.habits[state.habits.findIndex(x => x.id === draft.id)] = draft;
     else state.habits.push(draft);
@@ -1331,10 +1392,11 @@ function renderSettings(view){
   weekRow.onkeydown = onKeyActivate(openWeekStartPicker);
   gp.appendChild(weekRow);
 
+  const accentDisplay = state.accentColor || 'Default';
   const accentRow = el('div', { class: 'grouped-row', role: 'button', tabindex: '0' },
     el('div', { class: 'habit-main' },
       el('div', { class: 'habit-name', style: 'color:var(--blue)' }, 'Accent color'),
-      el('div', { class: 'habit-meta' }, state.accentColor)));
+      el('div', { class: 'habit-meta' }, accentDisplay)));
   accentRow.onclick = openAccentPicker;
   accentRow.onkeydown = onKeyActivate(openAccentPicker);
   gp.appendChild(accentRow);
@@ -1455,15 +1517,17 @@ function openAccentPicker(){
     el('button', { class: 'sheet-btn primary', type: 'button', onclick: hideModal }, 'Done')));
   c.appendChild(el('label', {}, 'Preset'));
   const grid = el('div', { class: 'accent-grid' });
+  const displayed = state.accentColor || '#007AFF';
   ACCENT_COLORS.forEach(col => {
-    const b = el('button', { type: 'button', class: 'accent-swatch' + (state.accentColor === col ? ' sel' : ''), style: `background:${col}`, 'aria-label': `Accent ${col}` });
+    const isSel = col.toLowerCase() === displayed.toLowerCase();
+    const b = el('button', { type: 'button', class: 'accent-swatch' + (isSel ? ' sel' : ''), style: `background:${col}`, 'aria-label': `Accent ${col}` });
     b.onclick = () => { applyAccent(col); hideModal(); render(); };
     grid.appendChild(b);
   });
   c.appendChild(grid);
   c.appendChild(el('label', {}, 'Custom hex'));
   const custom = el('div', { class: 'accent-custom' });
-  const input = el('input', { type: 'text', placeholder: '#007AFF', value: state.accentColor, maxlength: '7' });
+  const input = el('input', { type: 'text', placeholder: '#007AFF', value: displayed, maxlength: '7' });
   const apply = el('button', { class: 'btn', type: 'button', style: 'width:auto;margin:0;padding:10px 20px' }, 'Apply');
   apply.onclick = () => {
     if (!/^#[0-9A-Fa-f]{6}$/.test(input.value)){ alert('Use #RRGGBB'); return; }
@@ -1471,6 +1535,9 @@ function openAccentPicker(){
   };
   custom.appendChild(input); custom.appendChild(apply);
   c.appendChild(custom);
+  const reset = el('button', { class: 'btn secondary', type: 'button', style: 'margin-top:12px' }, 'Use default');
+  reset.onclick = () => { applyAccent(''); hideModal(); render(); };
+  c.appendChild(reset);
   showModal();
 }
 
@@ -1508,7 +1575,7 @@ function loadSampleData(){
     { name: 'Exercise', icon: '💪', color: '#FF3B30', type: 'weekdays' }
   ];
   for (const s of samples){
-    const id = crypto.randomUUID ? crypto.randomUUID() : 'h' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const id = newId();
     const h = {
       ...s, id,
       order: state.habits.length,
@@ -1541,6 +1608,9 @@ function runSelfTest(){
     check('openThemePicker defined', typeof openThemePicker === 'function');
     check('openWeekStartPicker defined', typeof openWeekStartPicker === 'function');
     check('moveHabit defined', typeof moveHabit === 'function');
+    check('newId defined', typeof newId === 'function');
+    check('migrateAccent defined', typeof migrateAccent === 'function');
+    check('applyAccent defined', typeof applyAccent === 'function');
     check('state has weekStart', typeof state.weekStart === 'number');
     check('COLORS length', COLORS.length === 10);
     check('TYPES includes custom_week', TYPES.includes('custom_week'));
@@ -1550,6 +1620,17 @@ function runSelfTest(){
     check('sanitizeName strips newlines', sanitizeName('a\nb') === 'a b');
     check('csvCell prefixes =', csvCell('=SUM(1+1)') === '"\'=SUM(1+1)"');
     check('icsEscape commas', icsEscape('a,b') === 'a\\,b');
+    // Batch 2 new checks
+    const id1 = newId(), id2 = newId();
+    check('newId returns non-empty string', typeof id1 === 'string' && id1.length > 0);
+    check('newId returns unique values', id1 !== id2);
+    check('migrateAccent("#007AFF") → ""', migrateAccent('#007AFF') === '');
+    check('migrateAccent("#007aff") → "" (case)', migrateAccent('#007aff') === '');
+    check('migrateAccent("#FF0000") → keeps', migrateAccent('#FF0000') === '#FF0000');
+    check('migrateAccent("bad") → ""', migrateAccent('bad') === '');
+    check('migrateAccent("") → ""', migrateAccent('') === '');
+    check('migrateAccent(undefined) → ""', migrateAccent(undefined) === '');
+    check('migrateAccent(null) → ""', migrateAccent(null) === '');
   } catch (e) {
     results.push({ name: 'throw during test: ' + e.message, pass: false });
   }
@@ -1583,7 +1664,7 @@ function init(){
   console.log(`Habit Tracker v${APP_VERSION} loaded`);
   loadMeta();
   applyTheme(state.theme || 'system');
-  applyAccent(state.accentColor || '#007AFF');
+  applyAccent(state.accentColor);
   checkAutoBackup();
 
   const params = new URLSearchParams(window.location.search);
