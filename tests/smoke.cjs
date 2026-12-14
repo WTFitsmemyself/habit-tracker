@@ -1,0 +1,92 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const net = require('node:net');
+const { spawn } = require('node:child_process');
+const { chromium } = require('playwright');
+
+async function reservePort() {
+  const server = net.createServer();
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const { port } = server.address();
+  await new Promise(resolve => server.close(resolve));
+  return port;
+}
+
+async function waitForServer(url, child) {
+  const deadline = Date.now() + 15000;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) throw new Error('Local HTTP server exited unexpectedly');
+    try {
+      const response = await fetch(url);
+      if (response.ok) return;
+    } catch (_) {
+      // The server may still be starting.
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  throw new Error('Timed out waiting for the local HTTP server');
+}
+
+async function main() {
+  const port = await reservePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const server = spawn('python3', ['-m', 'http.server', String(port), '--bind', '127.0.0.1'], {
+    cwd: process.cwd(),
+    stdio: 'ignore'
+  });
+  let browser;
+
+  try {
+    await waitForServer(origin, server);
+    browser = await chromium.launch({ headless: true });
+
+    const page = await browser.newPage();
+    const pageErrors = [];
+    page.on('pageerror', error => pageErrors.push(error.message));
+
+    // First launch: the app shell and starter habits should render.
+    await page.goto(origin, { waitUntil: 'networkidle' });
+    await page.getByRole('heading', { name: 'Today' }).waitFor();
+    await page.getByText('Start your first habit:').waitFor();
+
+    // A starter habit can be added and remains after a reload.
+    await page.getByRole('button', { name: /Read 10 pages/ }).click();
+    await page.getByText('Read 10 pages', { exact: true }).waitFor();
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.getByText('Read 10 pages', { exact: true }).waitFor();
+
+    // Main navigation renders both secondary views.
+    await page.locator('#tabs [data-view="stats"]').click();
+    await page.getByRole('heading', { name: 'Stats' }).waitFor();
+    await page.getByText('By habit', { exact: true }).waitFor();
+
+    await page.locator('#tabs [data-view="settings"]').click();
+    await page.getByRole('heading', { name: 'Settings' }).waitFor();
+    await page.getByText('Data & Backup', { exact: true }).waitFor();
+    await page.getByText('Privacy', { exact: true }).waitFor();
+
+    assert.deepEqual(pageErrors, [], `Unexpected browser errors: ${pageErrors.join('; ')}`);
+
+    // The app's built-in functional self-test should report no failures.
+    const selfTestPage = await browser.newPage();
+    await selfTestPage.goto(`${origin}/?selftest=1`, { waitUntil: 'networkidle' });
+    await selfTestPage.getByText(/Self-test results/).waitFor();
+    const report = await selfTestPage.locator('body').innerText();
+    assert.match(report, /✓ render defined/);
+    assert.doesNotMatch(report, /✗/);
+
+    console.log('Browser smoke tests passed: first launch, habit creation + persistence, Stats, Settings, and built-in self-test.');
+  } finally {
+    if (browser) await browser.close();
+    server.kill('SIGTERM');
+  }
+}
+
+main().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
