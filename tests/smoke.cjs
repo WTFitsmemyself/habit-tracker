@@ -185,6 +185,39 @@ async function main() {
     assert.match(report, /✓ render defined/);
     assert.doesNotMatch(report, /✗/);
 
+    // A fresh browser context verifies the service worker caches the app shell and serves it offline.
+    const offlineContext = await browser.newContext();
+    const offlinePage = await offlineContext.newPage();
+    const offlineErrors = [];
+    offlinePage.on('pageerror', error => offlineErrors.push(error.message));
+    await offlinePage.goto(origin, { waitUntil: 'networkidle' });
+    await offlinePage.getByRole('heading', { name: 'Today' }).waitFor();
+    await offlinePage.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+      const deadline = Date.now() + 10000;
+      while (!navigator.serviceWorker.controller && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      if (!navigator.serviceWorker.controller) throw new Error('Service worker did not take control');
+      const cacheNames = await caches.keys();
+      if (!cacheNames.some(name => name.startsWith('habit-tracker-'))) {
+        throw new Error('Habit Tracker service worker cache was not created');
+      }
+      const cacheName = cacheNames.find(name => name.startsWith('habit-tracker-'));
+      const cache = await caches.open(cacheName);
+      for (const asset of ['./index.html', './styles.css', './app.js', './manifest.json']) {
+        if (!await cache.match(asset)) throw new Error(`Expected app-shell asset missing from cache: ${asset}`);
+      }
+      localStorage.setItem('offline-smoke-marker', 'persisted');
+    });
+
+    await offlineContext.setOffline(true);
+    await offlinePage.reload({ waitUntil: 'domcontentloaded' });
+    await offlinePage.getByRole('heading', { name: 'Today' }).waitFor();
+    assert.equal(await offlinePage.evaluate(() => localStorage.getItem('offline-smoke-marker')), 'persisted');
+    assert.deepEqual(offlineErrors, [], `Unexpected offline browser errors: ${offlineErrors.join('; ')}`);
+    await offlineContext.close();
+
     console.log('Browser smoke tests passed: first launch, habit creation + persistence, Stats, Settings, and built-in self-test.');
   } finally {
     if (browser) await browser.close();
