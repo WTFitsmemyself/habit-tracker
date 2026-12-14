@@ -177,11 +177,21 @@ async function main() {
 
     // Encrypted JSON export must contain ciphertext, then import with the password restores data.
     await page.locator('#tabs [data-view="settings"]').click();
-    page.once('dialog', dialog => dialog.accept()); // Choose an encrypted backup.
-    page.once('dialog', dialog => dialog.accept('habit-test-password'));
+    const exportDialogMessages = [];
+    const handleExportDialog = async dialog => {
+      exportDialogMessages.push(dialog.message());
+      if (exportDialogMessages.length === 1) await dialog.accept(); // Confirm encryption.
+      else if (exportDialogMessages.length === 2) await dialog.accept('habit-test-password');
+      else await dialog.dismiss();
+    };
+    page.on('dialog', handleExportDialog);
     const encryptedDownloadPromise = page.waitForEvent('download');
     await page.getByText('Export JSON', { exact: true }).click();
     const encryptedDownload = await encryptedDownloadPromise;
+    page.off('dialog', handleExportDialog);
+    assert.equal(exportDialogMessages.length, 2, 'Expected encryption confirmation and password prompt');
+    assert.match(exportDialogMessages[0], /Encrypt this backup/);
+    assert.match(exportDialogMessages[1], /Enter a password/);
     const encryptedPath = '/tmp/habit-tracker-e2e-encrypted.json';
     await encryptedDownload.saveAs(encryptedPath);
     const encryptedPayload = JSON.parse(require('node:fs').readFileSync(encryptedPath, 'utf8'));
