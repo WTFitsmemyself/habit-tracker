@@ -1,6 +1,6 @@
 # Habit Tracker
 
-A colorful, **offline-first** habit tracker that runs as a Progressive Web App (PWA) on iPhone and Android. No accounts, no backend, no tracking — **your data never leaves your device**.
+A **privacy-first**, offline habit tracker that works without accounts, subscriptions or cloud sync.
 
 ![Made with vanilla JS](https://img.shields.io/badge/made%20with-vanilla%20JS-yellow)
 ![No dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
@@ -24,7 +24,7 @@ A colorful, **offline-first** habit tracker that runs as a Progressive Web App (
 - **Custom themes** — Nord, Dracula, Catppuccin, Solarized, Gruvbox, GitHub built-in, plus import your own JSON.
 - **Install prompt** — Settings shows an "Install app" row using `beforeinstallprompt` on Chromium and an iOS Share → Add to Home Screen guide.
 - **Import / export** — JSON (with optional AES-GCM passphrase encryption), CSV, and .ics calendar files.
-- **100% private** — All data lives in `localStorage` on your device. No network requests.
+- **Your habit data stays on your device.** No accounts, cloud storage, analytics or third-party tracking.
 
 ---
 
