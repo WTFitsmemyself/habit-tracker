@@ -316,6 +316,88 @@ async function main() {
     assert.deepEqual(managementErrors, [], `Unexpected management browser errors: ${managementErrors.join('; ')}`);
     await managementContext.close();
 
+    // Custom accent colors persist, and the reset action restores the built-in default.
+    const customizationContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const customizationPage = await customizationContext.newPage();
+    const customizationErrors = [];
+    customizationPage.on('pageerror', error => customizationErrors.push(error.message));
+    await customizationPage.goto(origin, { waitUntil: 'networkidle' });
+    await customizationPage.getByRole('heading', { name: 'Today' }).waitFor();
+    await customizationPage.locator('#tabs [data-view="settings"]').click();
+    await customizationPage.locator('#view .grouped-row').filter({ hasText: 'Accent color' }).click();
+    await customizationPage.getByPlaceholder('#007AFF').fill('#123ABC');
+    await customizationPage.locator('#modal-content').getByRole('button', { name: 'Apply' }).click();
+    const accentValue = await customizationPage.evaluate(() =>
+      document.documentElement.style.getPropertyValue('--blue').trim()
+    );
+    assert.equal(accentValue.toLowerCase(), '#123abc');
+    await customizationPage.reload({ waitUntil: 'networkidle' });
+    assert.equal(
+      (await customizationPage.evaluate(() => document.documentElement.style.getPropertyValue('--blue').trim())).toLowerCase(),
+      '#123abc',
+      'Custom accent should be restored before the app renders'
+    );
+
+    await customizationPage.locator('#tabs [data-view="settings"]').click();
+    await customizationPage.locator('#view .grouped-row').filter({ hasText: 'Accent color' }).click();
+    await customizationPage.locator('#modal-content').getByRole('button', { name: 'Use default' }).click();
+    assert.equal(
+      await customizationPage.evaluate(() => document.documentElement.style.getPropertyValue('--blue').trim()),
+      '',
+      'Reset should remove the custom inline accent'
+    );
+
+    // A valid custom theme file is applied and restored on the next launch.
+    const customTheme = {
+      name: 'E2E Custom Theme',
+      light: { bg: '#F4F7FA', card: '#FFFFFF', text: '#1C2331', blue: '#123456' },
+      dark: { bg: '#101820', card: '#1C2732', text: '#F5F7FA', blue: '#89ABCD' }
+    };
+    await customizationPage.locator('#view .grouped-row').filter({ hasText: 'Theme' }).click();
+    const themeChooserPromise = customizationPage.waitForEvent('filechooser');
+    await customizationPage.getByRole('button', { name: 'Import theme JSON…' }).click();
+    const themeChooser = await themeChooserPromise;
+    await themeChooser.setFiles({
+      name: 'e2e-custom-theme.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(customTheme))
+    });
+    await customizationPage.waitForFunction(() =>
+      document.querySelector('#theme-override')?.textContent.includes('#101820')
+    );
+    const importedThemeMeta = await customizationPage.evaluate(() =>
+      JSON.parse(localStorage.getItem('ht:meta:v1') || '{}')
+    );
+    assert.equal(importedThemeMeta.themePreset, 'custom');
+    assert.equal(importedThemeMeta.customTheme.name, 'E2E Custom Theme');
+    await customizationPage.reload({ waitUntil: 'networkidle' });
+    assert.match(await customizationPage.locator('#theme-override').textContent(), /#101820/);
+    assert.match(await customizationPage.locator('#theme-override').textContent(), /#123456/);
+
+    // The browser install prompt is captured and invoked only when the browser offers it.
+    const installEventPrevented = await customizationPage.evaluate(() => {
+      window.__installPromptCalls = 0;
+      const event = new Event('beforeinstallprompt', { cancelable: true });
+      event.prompt = async () => { window.__installPromptCalls += 1; };
+      event.userChoice = Promise.resolve({ outcome: 'accepted' });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+    assert.equal(installEventPrevented, true, 'The app should defer the browser install prompt');
+    await customizationPage.locator('#tabs [data-view="settings"]').click();
+    const installRow = customizationPage.locator('#view .grouped-row').filter({ hasText: 'Install app' });
+    await installRow.waitFor();
+    await installRow.click();
+    await customizationPage.waitForFunction(() => window.__installPromptCalls === 1);
+    await customizationPage.waitForFunction(() =>
+      !Array.from(document.querySelectorAll('#view .grouped-row')).some(row => row.textContent.includes('Install app'))
+    );
+    assert.deepEqual(
+      customizationErrors, [],
+      `Unexpected customization browser errors: ${customizationErrors.join('; ')}`
+    );
+    await customizationContext.close();
+
     assert.deepEqual(pageErrors, [], `Unexpected browser errors: ${pageErrors.join('; ')}`);
 
     // The app's built-in functional self-test should report no failures.
