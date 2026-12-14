@@ -58,19 +58,20 @@ async function main() {
     // Build reproducible, non-personal demo content using the actual app UI.
     await page.locator('#tabs [data-view="settings"]').click();
     await page.locator('#view .grouped-row').filter({ hasText: 'Load sample data' }).click();
-    for (const name of ['Drink water', 'Read', 'Exercise']) {
-      await page.getByText(name, { exact: true }).waitFor();
-    }
 
     const outputDir = path.join(process.cwd(), 'docs', 'screenshots');
     fs.mkdirSync(outputDir, { recursive: true });
 
-    // Desktop Today: expand time groups and completed habits when present.
+    // Sample data is added from Settings but rendered on the Today view.
+    // Expand hidden time groups and completed habits so every sample item is visible.
     await page.locator('#tabs [data-view="today"]').click();
     const moreToday = page.locator('#view .expander').filter({ hasText: 'more today' });
     if (await moreToday.count()) await moreToday.click();
     const doneToday = page.locator('#done-count-btn');
     if (await doneToday.count()) await doneToday.click();
+    for (const name of ['Drink water', 'Read', 'Exercise']) {
+      await page.locator('#view .habit-name').filter({ hasText: name }).waitFor();
+    }
     await page.screenshot({
       path: path.join(outputDir, 'today-desktop.png'),
       fullPage: true,
