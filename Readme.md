@@ -7,19 +7,24 @@ A colorful, **offline-first** habit tracker that runs as a Progressive Web App (
 ![PWA](https://img.shields.io/badge/PWA-installable-blue)
 ![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)
 
+**Live:** https://your-username.github.io/habit-tracker/
+
 ---
 
 ## ✨ Features
 
-- **Multiple schedule types** — Daily, Mon–Fri, Weekends, 1×/week, 2×/week, 3×/week, and Once/2 weeks.
-- **Tap-to-mark** — Tap the circle on any habit to check it off. Full month calendar to backfill missed days.
-- **Weekly progress ring** — See how the current week is going across all habits at a glance.
-- **Monthly status** — Green (≥80%), Amber (50–79%), Red (<50%) based on expected vs. completed.
-- **Trends & streaks** — 3-month trend dots per habit, plus current and best streak.
-- **Daily motivation** — A new quote every day, personalized greeting, and celebratory toasts.
-- **Colorful & native-feeling UI** — iOS-style grouped lists, gradient hero card, automatic dark mode.
-- **Compact storage** — One base36 bitmask per habit per month (~6 chars/month), plus export/import JSON backups.
-- **100% private** — All data lives in `localStorage` on your device. Nothing is sent anywhere.
+- **Multiple schedule types** — Daily, Mon–Fri, Weekends, 1×–3×/week, once/2 weeks, custom N/week, specific weekdays.
+- **Time-of-day grouping** — tag habits as Morning, Afternoon, Evening, or Anytime. The Today view auto-filters to the current slot + Anytime, with a "N more today" expander for the rest.
+- **Tap-to-mark** — Tap the circle on any habit to check it off. Full month calendar with per-day notes.
+- **Today ring** — A single ring showing today's completion (X of Y).
+- **Monthly heatmap + insights** — GitHub-style monthly grid; "Best day" and "Most consistent habit" cards after 14 days of data.
+- **Streaks & milestones** — Current/best streak per habit; optional "streak grace" forgives one miss per week. Confetti at 7/30/100 day streaks and when all habits are done.
+- **Shareable streak card** — export a 1080×1080 PNG card via the share sheet.
+- **Habit packs** — Fitness, Reading, Focus, and Sobriety starter sets.
+- **Custom themes** — Nord, Dracula, Catppuccin, Solarized, Gruvbox, GitHub built-in, plus import your own JSON.
+- **Install prompt** — Settings shows an "Install app" row using `beforeinstallprompt` on Chromium and an iOS Share → Add to Home Screen guide.
+- **Import / export** — JSON (with optional AES-GCM passphrase encryption), CSV, and .ics calendar files.
+- **100% private** — All data lives in `localStorage` on your device. **No network requests.**
 
 ---
 
@@ -27,72 +32,86 @@ A colorful, **offline-first** habit tracker that runs as a Progressive Web App (
 
 ### iPhone (Safari only)
 1. Open the hosted URL in **Safari**.
-2. Tap **Share → Add to Home Screen**.
+2. Tap **Share → Add to Home Screen** (or use **Settings → Install app** for a guide).
 3. Launch from the Home Screen — the service worker caches everything for offline use.
 
 ### Android (Chrome)
 1. Open the URL in **Chrome**.
-2. Tap **⋮ → Install app** (or "Add to Home screen").
+2. Tap **⋮ → Install app** (or use **Settings → Install app**).
 3. Launch once to cache.
 
-After the first launch, the app works fully offline. GitHub is no longer needed for day-to-day use.
+After the first launch, the app works fully offline. GitHub is only needed for code updates.
 
 ---
 
 ## 🛠 Tech
 
-- **Vanilla HTML / CSS / JavaScript** — no build step, no framework, no dependencies.
-- **`localStorage`** — habits stored as base36 bitmasks; export/import as JSON.
-- **Service Worker** — offline caching via a standard cache-first strategy.
-- **Web App Manifest** — installable PWA with standalone display mode.
+- **Vanilla HTML / CSS / JavaScript** — no build step, no framework, no runtime dependencies.
+- **`localStorage`** — habits stored as base36 bitmasks (`ht:d:<id>:YYYY-MM`); notes at `ht:n:<id>:YYYY-MM-DD`; meta at `ht:meta:v1`; two auto-backup slots at `ht:autobackup_1/2`.
+- **Service Worker** — cache-first for assets, network-first for navigation.
+- **Web App Manifest** — installable PWA with standalone display.
+- **WebCrypto** — AES-GCM encryption for JSON exports.
 
-Files:
+### Files
 
 | File | Purpose |
 |------|---------|
 | `index.html` | App shell |
 | `styles.css` | iOS-style UI (light + dark) |
-| `app.js` | All logic, storage, rendering |
+| `app.js` | All application logic |
+| `theme.js` | Pre-paint theme + accent loader (synchronous, in `<head>`) |
+| `themes.js` | Six preset palettes (`window.HABIT_THEMES`) |
+| `packs.js` | Four starter habit packs (`window.HABIT_PACKS`) |
 | `manifest.json` | PWA metadata |
 | `sw.js` | Offline service worker |
-| `icon.svg` | App icon |
-| `icon-180.png` | iOS and manifest app icon |
+| `icon.svg` | App icon (vector) |
+| `icon-180.png` | iOS and manifest icon |
+| `.eslintrc.json` | ESLint config (no-undef gate) |
+| `.github/workflows/ci.yaml` | CI: syntax, ESLint, critical-function grep |
 
 ---
 
 ## 🧑‍💻 Run locally
 
-This app has no build step or package dependencies. From the repository root, serve the files over HTTP:
+No build step or dependencies. From the repo root:
 
 ```sh
 python3 -m http.server 4173
-```
 
-Open `http://localhost:4173`. A local HTTP server is recommended because service workers require HTTP (not `file://`) and PWA installs require a secure context.
+Open http://localhost:4173. A local HTTP server is required (service workers need HTTP, not file://).
 
----
+🚀 Deploy your own copy
+Fork or create a new public repo.
 
-## 🚀 Deploy your own copy
+Upload all files above to the repo root.
 
-1. **Fork** or create a new public repo.
-2. Upload all seven files listed above to the repo root.
-3. Go to **Settings → Pages → Source: Deploy from a branch → Branch: `main` / root → Save**.
-4. Wait ~1 minute. Your site will be live at `https://<username>.github.io/<repo>/`.
+Settings → Pages → Source: Deploy from a branch → Branch: main / root → Save.
 
-That's it — no build, no config.
+Wait ~1 minute. Your site is live at https://<username>.github.io/<repo>/.
 
----
+Then:
 
-## 💾 Backups
+Update the "Live" link at the top of this README.
 
-Habit data lives **only on your phone**. To protect against loss:
+Bump CACHE in sw.js and APP_VERSION in app.js every time you change assets.
 
-- Go to **Settings → Export data** regularly to save a JSON backup.
-- Restore any time with **Settings → Import data**.
-- On Android, tap **Protect data** once to request persistent storage from the browser.
+💾 Backups
+Habit data lives only on your phone. Auto-backups rotate daily into localStorage, but they're erased along with the app data if you clear the site — so use Export regularly.
 
----
+Settings → Export JSON — saves a file. Optional passphrase (AES-GCM 256, PBKDF2 100k iterations).
 
-## 📄 License
+Settings → Export CSV — for spreadsheets.
 
-MIT — do whatever you like with it.
+Settings → Import — restores any of the above (plain or encrypted).
+
+Settings → Restore Auto-Backup — reverts to yesterday's snapshot.
+
+🔒 Privacy
+No network requests. Zero fetch(), XMLHttpRequest, WebSocket, EventSource, or sendBeacon calls in app.js.
+
+CSP enforced. default-src 'self' via meta tag; connect-src 'self' blocks accidental third-party traffic.
+
+Service worker only intercepts same-origin GETs.
+
+No analytics, ads, or telemetry.
+

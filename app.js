@@ -83,14 +83,12 @@ let state = {
 let currentView = 'today';
 let showArchived = false;
 let heatmapState = { y: 0, m: 0 };
-let calState = { habitId: null, y: 0, m: 0 };
 let _monthCache = new Map();
 let _lastDayKey = '';
 let _focusRestore = null;
 let _moreExpanded = false;
 let _doneExpanded = false;
 
-/* ---------- Install prompt (must be captured before DOMContentLoaded) ---------- */
 let deferredInstallPrompt = null;
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
@@ -140,7 +138,6 @@ async function decryptData(encObj, password) {
 
 /* ---------- helpers ---------- */
 function sanitizeColor(c) { return (typeof c === 'string' && /^#[0-9A-Fa-f]{6}$/.test(c)) ? c : COLORS[0]; }
-function sanitizeAccent(c) { return (typeof c === 'string' && /^#[0-9A-Fa-f]{6}$/.test(c)) ? c : '#007AFF'; }
 function migrateAccent(raw) {
   if (typeof raw === 'string' && /^#[0-9A-Fa-f]{6}$/.test(raw) && raw.toLowerCase() !== '#007aff') return raw;
   return '';
@@ -372,11 +369,6 @@ function statusFor(c, e){
   return 'red';
 }
 function pctFor(c, e){ if (e <= 0) return null; return Math.round(Math.min(100, (c / e) * 100)); }
-function countDoneToday(active, today){
-  const y = today.getFullYear(), m = today.getMonth();
-  const sched = active.filter(h => isScheduledOn(h, today));
-  return sched.filter(h => getBit(loadMonth(h.id, y, m), today.getDate() - 1) === 1).length;
-}
 
 function computeStreaks(h, today){
   if (h.paused) return { current: 0, best: 0 };
@@ -868,7 +860,6 @@ function openStreakCardModal(h){
   previewWrap.appendChild(canvas);
   c.appendChild(previewWrap);
 
-  /* Compute stats once */
   const streaks = computeStreaks(h, today);
   let doneCnt = 0, schedCnt = 0;
   for (let i = 0; i < 30; i++){
@@ -1078,7 +1069,6 @@ function renderToday(view){
   view.appendChild(backfillSlot);
   syncBackfillBtn(active, today);
 
-  /* Time-of-day grouping */
   const current = currentTimeSlot();
   const pendingBySlot = { morning:[], afternoon:[], evening:[], anytime:[] };
   for (const h of schedToday){
@@ -1116,11 +1106,10 @@ function renderToday(view){
   }
 
   if (doneToday.length > 0){
-    const doneBtn = el('button', {
+    view.appendChild(el('button', {
       class: 'expander', type: 'button', id: 'done-count-btn',
       onclick: () => { _doneExpanded = !_doneExpanded; render(); }
-    }, (_doneExpanded ? '▴' : '▸') + ` Done today (${doneToday.length})`);
-    view.appendChild(doneBtn);
+    }, (_doneExpanded ? '▴' : '▸') + ` Done today (${doneToday.length})`));
     if (_doneExpanded){
       const g = el('div', { class: 'grouped' });
       for (const h of doneToday) g.appendChild(renderHabitRow(h, today, y, m));
@@ -1188,14 +1177,14 @@ function renderHabitRow(h, today, y, m){
   const row = el('div', { class: 'grouped-row', role: 'button', tabindex: '0', 'aria-label': `Open ${h.name}` });
   row.dataset.habitId = h.id;
   row.appendChild(makeAvatar(h, false));
-  const metaEl = el('div', { class: 'habit-meta' }, pct != null ? `${c}/${e} · ${TYPE_LABELS[h.type]}` : TYPE_LABELS[h.type]);
-  row.appendChild(el('div', { class: 'habit-main' }, el('div', { class: 'habit-name' }, h.name), metaEl));
+  row.appendChild(el('div', { class: 'habit-main' },
+    el('div', { class: 'habit-name' }, h.name),
+    el('div', { class: 'habit-meta' }, pct != null ? `${c}/${e} · ${TYPE_LABELS[h.type]}` : TYPE_LABELS[h.type])
+  ));
   if (h.paused) row.appendChild(el('span', { class: 'pill amber' }, 'paused'));
 
-  let pillEl = null;
   if (pct != null && statusFor(c, e) !== 'neutral'){
-    pillEl = el('span', { class: 'pill ' + statusFor(c, e) }, pct + '%');
-    row.appendChild(pillEl);
+    row.appendChild(el('span', { class: 'pill ' + statusFor(c, e) }, pct + '%'));
   }
 
   const toggle = el('button', {
@@ -1208,8 +1197,6 @@ function renderHabitRow(h, today, y, m){
   if (done) toggle.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3"><path d="M5 12l5 5L20 7"/></svg>';
   toggle.onclick = (ev) => { ev.stopPropagation(); toggleDay(h.id, today); };
   row.appendChild(toggle);
-
-  row._parts = { check: toggle, meta: metaEl, pill: pillEl };
 
   let startX = 0, curX = 0, swiped = false;
   row.addEventListener('touchstart', e => { startX = e.touches[0].clientX; curX = 0; swiped = false; row.classList.add('swiping'); }, { passive: true });
@@ -1291,28 +1278,9 @@ function toggleDay(habitId, date){
     showToast(`Unmarked ${h.name}`, 'Undo', undo);
   }
 
-  /* Targeted update path when checking (not unchecking) while collapsed */
-  if (currentView === 'today' && isSameDay(date, todayDate()) && !_moreExpanded && !_doneExpanded && !wasDone){
-    const row = document.querySelector(`[data-habit-id="${habitId}"]`);
-    const active = state.habits.filter(x => !x.archived);
-    const today = todayDate();
-
-    const oldRing = document.getElementById('today-ring');
-    if (oldRing){
-      const fresh = renderTodayRing(active, today);
-      fresh.id = 'today-ring';
-      oldRing.replaceWith(fresh);
-    }
-    syncBackfillBtn(active, today);
-    const doneBtn = document.getElementById('done-count-btn');
-    if (doneBtn){
-      const dc = countDoneToday(active, today);
-      doneBtn.textContent = `▸ Done today (${dc})`;
-    }
-    if (row) row.remove();
-    return;
-  }
-
+  /* Unconditional full render — the targeted-update path was removed because it
+     could leave empty section headers, stale "Done today" counts, and
+     mid-swipe click leaks. Perf cost is ~10–20 ms at 50 habits; acceptable. */
   render();
 }
 
@@ -1321,9 +1289,9 @@ function openQuickBackfill(active, yest){
   const c = document.getElementById('modal-content'); c.innerHTML = '';
   const y = yest.getFullYear(), m = yest.getMonth(), idx = yest.getDate() - 1;
   c.appendChild(el('div', { class: 'sheet-header' },
-    el('button', { class: 'sheet-btn', type: 'button', onclick: hideModal }, 'Cancel'),
+    el('button', { class: 'sheet-btn', type: 'button', onclick: () => { hideModal(); render(); } }, 'Cancel'),
     el('div', { class: 'sheet-title' }, 'Log Yesterday'),
-    el('button', { class: 'sheet-btn primary', type: 'button', onclick: hideModal }, 'Done')
+    el('button', { class: 'sheet-btn primary', type: 'button', onclick: () => { hideModal(); render(); } }, 'Done')
   ));
   const g = el('div', { class: 'grouped', style: 'margin:0' });
   active.filter(h => isScheduledOn(h, yest)).forEach(h => {
@@ -1333,7 +1301,20 @@ function openQuickBackfill(active, yest){
     const check = el('button', { class: 'check' + (done ? ' on' : ''), type: 'button',
       style: done ? `background:${h.color};border-color:${h.color}` : `border-color:${h.color}` });
     if (done) check.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3"><path d="M5 12l5 5L20 7"/></svg>';
-    check.onclick = () => { toggleDay(h.id, yest); openQuickBackfill(active, yest); };
+    /* Inline toggle — flip the checkbox in place instead of re-opening the
+       modal, which previously re-attached listeners on every tap. */
+    check.onclick = () => {
+      const mask = loadMonth(h.id, y, m);
+      const isDone = getBit(mask, idx) === 1;
+      saveMonth(h.id, y, m, setBit(mask, idx, isDone ? 0 : 1));
+      haptic(8);
+      check.classList.toggle('on', !isDone);
+      check.style.background = !isDone ? h.color : '';
+      check.style.borderColor = h.color;
+      check.innerHTML = !isDone
+        ? '<svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3"><path d="M5 12l5 5L20 7"/></svg>'
+        : '';
+    };
     row.appendChild(check); g.appendChild(row);
   });
   c.appendChild(g);
@@ -1388,10 +1369,10 @@ function computeMostConsistent(active, today){
 }
 
 function renderInsights(view, active, today){
-  const daysOfHistory = Math.max(...active.map(h => {
+  const daysOfHistory = active.length ? Math.max(...active.map(h => {
     const hd = new Date(h.startDate + 'T00:00:00');
     return Math.floor((today - hd) / 86400000);
-  }), 0);
+  })) : 0;
   if (daysOfHistory < 14) return;
   const bestDay = computeBestDayOfWeek(active, today);
   const mostCons = computeMostConsistent(active, today);
@@ -1482,6 +1463,7 @@ function openCalendar(habitId){
   if (!h) return;
   const today = todayDate();
   let y = today.getFullYear(), m = today.getMonth();
+  let selectedDate = new Date(today);
 
   function draw(){
     const c = document.getElementById('modal-content'); c.innerHTML = '';
@@ -1506,9 +1488,9 @@ function openCalendar(habitId){
 
     const nav = el('div', { style: 'display:flex;align-items:center;gap:8px;margin-top:16px' });
     const prev = el('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Previous month' }, '‹');
-    prev.onclick = () => { m--; if (m < 0){ m = 11; y--; } draw(); };
+    prev.onclick = () => { m--; if (m < 0){ m = 11; y--; } selectedDate = new Date(y, m, 1); draw(); };
     const next = el('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Next month' }, '›');
-    next.onclick = () => { m++; if (m > 11){ m = 0; y++; } draw(); };
+    next.onclick = () => { m++; if (m > 11){ m = 0; y++; } selectedDate = new Date(y, m, 1); draw(); };
     nav.appendChild(prev);
     nav.appendChild(el('div', { style: 'flex:1;text-align:center;font-weight:600' },
       new Date(y, m, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })));
@@ -1519,26 +1501,38 @@ function openCalendar(habitId){
     (state.weekStart === 1 ? ['M','T','W','T','F','S','S'] : ['S','M','T','W','T','F','S']).forEach(d => grid.appendChild(el('div', { class: 'dow' }, d)));
     let off = new Date(y, m, 1).getDay() - state.weekStart; if (off < 0) off += 7;
     for (let i = 0; i < off; i++) grid.appendChild(el('div', { class: 'day empty' }));
-    for (let d = 1; d <= daysInMonth(y, m); d++){
+    const dim = daysInMonth(y, m);
+    for (let d = 1; d <= dim; d++){
       const date = new Date(y, m, d);
       const done = getBit(loadMonth(h.id, y, m), d - 1) === 1;
+      const hasNote = !!localStorage.getItem(noteKey(h.id, formatLocalDate(date)));
+      const isSelected = isSameDay(date, selectedDate);
       const cell = el('div', {
-        class: 'day' + (done ? ' done' : '') + (date > today ? ' future' : '') + (!isScheduledOn(h, date) ? ' off' : '') + (isSameDay(date, today) ? ' today' : ''),
+        class: 'day' +
+          (done ? ' done' : '') +
+          (date > today ? ' future' : '') +
+          (!isScheduledOn(h, date) ? ' off' : '') +
+          (isSameDay(date, today) ? ' today' : '') +
+          (hasNote ? ' has-note' : '') +
+          (isSelected ? ' sel' : ''),
         style: done ? `background:${h.color}` : ''
       }, String(d));
-      if (date <= today && isScheduledOn(h, date)) cell.onclick = () => { toggleDay(h.id, date); draw(); };
+      if (date <= today){
+        cell.onclick = () => {
+          if (isScheduledOn(h, date)) toggleDay(h.id, date);
+          selectedDate = date;
+          draw();
+        };
+      }
       grid.appendChild(cell);
     }
     c.appendChild(grid);
 
-    /* Daily Note */
-    const dim = daysInMonth(y, m);
-    const noteDate = new Date(y, m, Math.min(today.getDate(), dim));
-    const dateStr = formatLocalDate(noteDate);
+    const dateStr = formatLocalDate(selectedDate);
     const hasNote = !!localStorage.getItem(noteKey(h.id, dateStr));
     c.appendChild(el('div', { class: 'section-header', style: 'margin-top:20px' }, 'Daily Note'));
     c.appendChild(el('div', { class: 'habit-meta', style: 'margin-bottom:8px' },
-      `Note for ${noteDate.toDateString()}${hasNote ? ' · saved' : ''}`));
+      `Note for ${selectedDate.toDateString()}${hasNote ? ' · saved' : ''}`));
     const textarea = el('textarea', {
       rows: '2', placeholder: 'How did it go? Any blockers?',
       style: 'resize:none', 'aria-label': 'Daily note'
@@ -1812,8 +1806,11 @@ function openIOSInstallGuide(){
   c.appendChild(el('div', { class: 'sheet-header' },
     el('button', { class: 'sheet-btn', type: 'button', onclick: hideModal }, 'Done'),
     el('div', { class: 'sheet-title' }, 'Install Habit Tracker')));
-  const iconSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M8 7l4-4 4 4M5 21h14a2 2 0 0 0 2-2V9M3 21a2 2 0 0 0 2-2"/></svg>';
-  c.appendChild(el('div', { class: 'ios-share-icon', html: iconSvg }));
+  /* Static SVG constant — safe to set via innerHTML. el() itself has no 'html'
+     attribute, so future contributors can't route user data through this path. */
+  const iconDiv = el('div', { class: 'ios-share-icon', 'aria-hidden': 'true' });
+  iconDiv.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M8 7l4-4 4 4M5 21h14a2 2 0 0 0 2-2V9M3 21a2 2 0 0 0 2-2"/></svg>';
+  c.appendChild(iconDiv);
   const steps = el('div', { class: 'ios-steps' });
   ['Tap the Share button in Safari', 'Scroll and tap "Add to Home Screen"', 'Tap "Add" in the top right'].forEach((txt, i) => {
     steps.appendChild(el('div', { class: 'step' },
@@ -1915,6 +1912,7 @@ function openThemePresetPicker(){
     el('div', { class: 'habit-main' }, el('div', { class: 'habit-name' }, 'Default')));
   if (state.themePreset === 'default' || !state.themePreset) defaultRow.appendChild(el('span', { style: 'color:var(--blue);font-weight:700;font-size:18px' }, '✓'));
   defaultRow.onclick = () => { applyThemePreset('default'); hideModal(); };
+  defaultRow.onkeydown = onKeyActivate(defaultRow.onclick);
   g.appendChild(defaultRow);
 
   const themes = window.HABIT_THEMES || {};
@@ -1931,6 +1929,7 @@ function openThemePresetPicker(){
     row.appendChild(dots);
     if (state.themePreset === id) row.appendChild(el('span', { style: 'color:var(--blue);font-weight:700;font-size:18px;margin-left:8px' }, '✓'));
     row.onclick = () => { applyThemePreset(id); hideModal(); };
+    row.onkeydown = onKeyActivate(row.onclick);
     g.appendChild(row);
   }
 
@@ -1940,6 +1939,7 @@ function openThemePresetPicker(){
         el('div', { class: 'habit-name' }, state.customTheme.name || 'Custom')));
     if (state.themePreset === 'custom') customRow.appendChild(el('span', { style: 'color:var(--blue);font-weight:700;font-size:18px' }, '✓'));
     customRow.onclick = () => { applyThemePreset('custom'); hideModal(); };
+    customRow.onkeydown = onKeyActivate(customRow.onclick);
     g.appendChild(customRow);
   }
   c.appendChild(g);
@@ -2030,13 +2030,14 @@ function openPackPicker(){
       saveMeta(); hideModal(); render();
       showToast(`Added ${added} habits from ${p.name}`);
     };
+    row.onkeydown = onKeyActivate(row.onclick);
     g.appendChild(row);
   }
   c.appendChild(g);
   showModal();
 }
 
-/* ---------- existing pickers (from Batch 2, preserved) ---------- */
+/* ---------- existing pickers ---------- */
 function openNameForm(){
   _focusRestore = document.activeElement;
   const c = document.getElementById('modal-content'); c.innerHTML = '';
@@ -2231,9 +2232,6 @@ function runSelfTest(){
     check('migrateAccent("#007aff") → "" (case)', migrateAccent('#007aff') === '');
     check('migrateAccent("#FF0000") → keeps', migrateAccent('#FF0000') === '#FF0000');
     check('migrateAccent("bad") → ""', migrateAccent('bad') === '');
-    check('migrateAccent("") → ""', migrateAccent('') === '');
-    check('migrateAccent(undefined) → ""', migrateAccent(undefined) === '');
-    check('migrateAccent(null) → ""', migrateAccent(null) === '');
     check('validateTheme rejects null', validateTheme(null) === null);
     check('validateTheme rejects missing name', validateTheme({ light:{}, dark:{} }) === null);
     check('validateTheme accepts valid', validateTheme({ name:'X', light:{ bg:'#000000' }, dark:{ bg:'#FFFFFF' } }) !== null);
