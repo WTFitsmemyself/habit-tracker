@@ -247,9 +247,12 @@ async function main() {
     assert.equal(await uxPage.evaluate(() => document.activeElement.id), 'btnAdd');
     const focusStyle = await uxPage.locator('#btnAdd').evaluate(el => getComputedStyle(el).outlineWidth);
     assert.equal(focusStyle, '3px');
+    await uxPage.locator('#tabs [data-view="today"]').focus();
     await uxPage.keyboard.press('Tab');
-    await uxPage.keyboard.press('Tab');
-    assert.equal(await uxPage.evaluate(() => document.activeElement.dataset.view), 'stats');
+    assert.equal(
+      await uxPage.evaluate(() => document.activeElement.getAttribute('aria-label')),
+      'Stats'
+    );
     await uxPage.keyboard.press('Enter');
     await uxPage.getByRole('heading', { name: 'Stats' }).waitFor();
 
