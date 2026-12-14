@@ -70,6 +70,8 @@ async function main() {
     const completionToggle = customHabit.getByRole('button', { name: 'Mark Evening journaling done' });
     await completionToggle.click();
     await page.reload({ waitUntil: 'networkidle' });
+    // Completed habits are intentionally collapsed under the "Done today" expander.
+    await page.locator('#done-count-btn').click();
     const completedToggle = page.getByRole('button', { name: 'Mark Evening journaling not done' });
     await completedToggle.waitFor();
     assert.equal(await completedToggle.getAttribute('aria-pressed'), 'true');
