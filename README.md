@@ -107,9 +107,15 @@ These screenshots are captured from the running application in Chromium using th
 
 ![Habit Tracker Settings view with appearance and personalization options](docs/screenshots/settings-desktop.png)
 
-### Mobile
+### iPhone PWA preview
 
-![Habit Tracker Today view at phone width](docs/screenshots/today-mobile.png)
+The following views use Playwright's iPhone 15 Pro device profile, touch input, and standalone PWA display mode. Standalone mode is simulated in Chromium; these are not captures from a physical iPhone or iOS Safari.
+
+![Habit Tracker Today view in iPhone PWA mode](docs/screenshots/today-iphone-pwa.png)
+
+![Habit Tracker Stats view in iPhone PWA mode](docs/screenshots/stats-iphone-pwa.png)
+
+![Habit Tracker Settings view in iPhone PWA mode](docs/screenshots/settings-iphone-pwa.png)
 
 For a fresh capture set, open the [latest CI workflow runs](https://github.com/ashutoshchopde/habit-tracker/actions/workflows/ci.yaml) and download the `habit-tracker-demo-screenshots` artifact from a successful run. The committed images are stable copies; the downloadable CI artifact is retained for 7 days.
 

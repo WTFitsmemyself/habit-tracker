@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const net = require('node:net');
 const { spawn } = require('node:child_process');
-const { chromium } = require('playwright');
+const { chromium, devices } = require('playwright');
 
 async function reservePort() {
   const listener = net.createServer();
@@ -41,6 +41,7 @@ async function main() {
     stdio: 'ignore'
   });
   let browser;
+  let iphoneContext;
 
   try {
     await waitForServer(origin, server);
@@ -120,9 +121,99 @@ async function main() {
       animations: 'disabled'
     });
 
-    assert.deepEqual(pageErrors, [], `Unexpected browser errors while capturing screenshots: ${pageErrors.join('; ')}`);
+    // Capture a true mobile-layout PWA presentation using Playwright's iPhone
+    // device profile. Chromium cannot reproduce iOS Safari/WebKit exactly, so
+    // standalone mode is explicitly simulated and the filenames are labelled
+    // as an iPhone PWA preview rather than a physical-device capture.
+    iphoneContext = await browser.newContext({
+      ...devices['iPhone 15 Pro'],
+      locale: 'en-US',
+      timezoneId: 'Asia/Kolkata',
+      colorScheme: 'light',
+      reducedMotion: 'reduce'
+    });
+    await iphoneContext.addInitScript(() => {
+      const nativeMatchMedia = window.matchMedia.bind(window);
+      window.matchMedia = query => {
+        const media = nativeMatchMedia(query);
+        if (query !== '(display-mode: standalone)') return media;
+        return new Proxy(media, {
+          get(target, property) {
+            if (property === 'matches') return true;
+            const value = Reflect.get(target, property, target);
+            return typeof value === 'function' ? value.bind(target) : value;
+          }
+        });
+      };
+      Object.defineProperty(navigator, 'standalone', {
+        configurable: true,
+        get: () => true
+      });
+    });
+
+    const iphonePage = await iphoneContext.newPage();
+    const iphonePageErrors = [];
+    iphonePage.on('pageerror', error => iphonePageErrors.push(error.message));
+    await iphonePage.goto(origin, { waitUntil: 'networkidle' });
+    await iphonePage.locator('#tabs [data-view="settings"]').click();
+    await iphonePage.locator('#view .grouped-row').filter({ hasText: 'Load sample data' }).click();
+    await iphonePage.locator('.toast').waitFor({ state: 'detached' });
+    await iphonePage.evaluate(() => {
+      const key = 'ht:meta:v1';
+      const meta = JSON.parse(localStorage.getItem(key) || '{}');
+      meta.lastBackupAt = Date.now();
+      localStorage.setItem(key, JSON.stringify(meta));
+    });
+    await iphonePage.reload({ waitUntil: 'networkidle' });
+
+    const pwaMode = await iphonePage.evaluate(() => ({
+      standalone: window.matchMedia('(display-mode: standalone)').matches,
+      iosStandalone: navigator.standalone === true,
+      coarsePointer: window.matchMedia('(pointer: coarse)').matches
+    }));
+    assert.deepEqual(
+      pwaMode,
+      { standalone: true, iosStandalone: true, coarsePointer: true },
+      `iPhone PWA emulation was not enabled: ${JSON.stringify(pwaMode)}`
+    );
+
+    // Capture the three primary views in standalone iPhone dimensions.
+    await iphonePage.locator('#tabs [data-view="today"]').click();
+    const iphoneMoreToday = iphonePage.locator('#view .expander').filter({ hasText: 'more today' });
+    if (await iphoneMoreToday.count()) await iphoneMoreToday.click();
+    const iphoneDoneToday = iphonePage.locator('#done-count-btn');
+    if (await iphoneDoneToday.count()) await iphoneDoneToday.click();
+    for (const name of ['Drink water', 'Read', 'Exercise']) {
+      await iphonePage.locator('#view .habit-name').filter({ hasText: name }).waitFor();
+    }
+    await iphonePage.screenshot({
+      path: path.join(outputDir, 'today-iphone-pwa.png'),
+      fullPage: true,
+      animations: 'disabled'
+    });
+
+    await iphonePage.locator('#tabs [data-view="stats"]').click();
+    await iphonePage.getByRole('heading', { name: 'Stats' }).waitFor();
+    await iphonePage.screenshot({
+      path: path.join(outputDir, 'stats-iphone-pwa.png'),
+      fullPage: true,
+      animations: 'disabled'
+    });
+
+    await iphonePage.locator('#tabs [data-view="settings"]').click();
+    await iphonePage.getByRole('heading', { name: 'Settings' }).waitFor();
+    await iphonePage.getByText('Installed ✓', { exact: true }).waitFor();
+    await iphonePage.screenshot({
+      path: path.join(outputDir, 'settings-iphone-pwa.png'),
+      fullPage: true,
+      animations: 'disabled'
+    });
+
+    assert.deepEqual(pageErrors, [], `Unexpected browser errors while capturing desktop/mobile screenshots: ${pageErrors.join('; ')}`);
+    assert.deepEqual(iphonePageErrors, [], `Unexpected browser errors in iPhone PWA emulation: ${iphonePageErrors.join('; ')}`);
     console.log(`Captured product screenshots in ${outputDir}`);
   } finally {
+    if (iphoneContext) await iphoneContext.close();
     if (browser) await browser.close();
     server.kill('SIGTERM');
   }

@@ -201,7 +201,58 @@ body{
   font-size:clamp(9px, 2.4vw, 12px); font-weight:600;
   background:var(--fill); color:var(--muted); overflow:hidden; transition:transform .08s;
 }
-.heatmap-day.empty{background:transparent}
+.heatmap-day/* ---------- Stats insight cards ---------- */
+.insights{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:10px;
+  margin:8px 0 12px;
+}
+.insight-card{
+  min-width:0;
+  padding:14px 16px;
+  border-radius:var(--radius);
+  background:var(--card);
+  box-shadow:0 2px 8px rgba(0,0,0,.035);
+}
+.insight-label{
+  color:var(--muted);
+  font-size:11px;
+  font-weight:700;
+  letter-spacing:.45px;
+  text-transform:uppercase;
+}
+.insight-value{
+  margin-top:7px;
+  font-size:20px;
+  font-weight:750;
+  line-height:1.2;
+  letter-spacing:-.35px;
+  overflow-wrap:anywhere;
+}
+.insight-detail{
+  margin-top:4px;
+  color:var(--muted);
+  font-size:13px;
+}
+.expander{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  min-height:44px;
+  padding:8px 4px;
+  border:0;
+  border-radius:8px;
+  background:transparent;
+  color:var(--blue);
+  font-family:inherit;
+  font-size:14px;
+  font-weight:600;
+  cursor:pointer;
+}
+.expander:active{background:var(--fill)}
+
+.empty{background:transparent}
 .heatmap-day.future{opacity:.35}
 .heatmap-day.today{box-shadow:inset 0 0 0 2px var(--text)}
 .heatmap-day[data-level="0"]{background:var(--fill);color:var(--muted)}
@@ -361,6 +412,9 @@ button:focus-visible, [role="button"]:focus-visible, [tabindex="0"]:focus-visibl
 .swipe-skip { background:rgba(255,59,48,0.1) !important; }
 
 @media (max-width: 360px){
+  .insights{gap:8px}
+  .insight-card{padding:12px}
+  .insight-value{font-size:18px}
   .heatmap-card{padding:12px}
   .heatmap-grid{gap:3px}
   .ring-card{padding:14px;gap:14px}
