@@ -76,9 +76,31 @@ No installation is required to try the app.
 
 The service worker caches the app shell and assets. Navigation requests use a network-first strategy with a cached app-shell fallback, while static assets are served from cache when available and refreshed from the same origin.
 
-## Screenshots
+## Live demo and quick tour
 
-Screenshots and a short demo GIF are planned for a follow-up update. Contributions of screenshots from different screen sizes and themes are welcome.
+**[Launch Habit Tracker](https://ashutoshchopde.github.io/habit-tracker/)** — no account or installation is needed to try it.
+
+For a quick product tour, open the app in a fresh browser profile and:
+
+1. Open **Settings → Load sample data** to add sample habits and recent history.
+2. Return to **Today** to mark a habit complete and see the daily progress update.
+3. Open **Stats** to explore the activity heatmap and per-habit progress.
+4. In **Settings → Appearance**, switch between Light and Dark.
+5. In **Settings → Theme**, preview a built-in palette or import a custom theme.
+
+Sample data is stored in that browser's local storage. Use a separate browser profile for a clean demo, and export any personal data before clearing site storage.
+
+## Screenshots and demo GIF
+
+The repository does not yet include captured UI screenshots. Rather than publish mockups as if they were the running product, we welcome genuine captures from the live app.
+
+A useful first visual set would include:
+- **Today:** sample habits with a mix of completed and pending items.
+- **Stats:** the monthly heatmap and per-habit progress.
+- **Settings:** Appearance and theme choices.
+- **Mobile:** the Today view at a phone-sized viewport.
+
+For a screenshot or short demo GIF, use the sample-data walkthrough above, keep personal information out of the browser, and capture the app itself rather than browser tabs or unrelated desktop content. Prefer optimized PNG or WebP images; keep GIFs short and focused. Add assets under `docs/screenshots/` and use relative paths in the README so they render reliably on GitHub.
 
 ## Privacy and offline architecture
 
@@ -132,6 +154,33 @@ Open:
 http://localhost:4173/?selftest=1
 ```
 
+## Architecture at a glance
+
+```mermaid
+flowchart TD
+    User[User in browser] --> UI[Habit Tracker interface]
+    UI --> Store[(Browser localStorage)]
+    UI --> Crypto[Web Crypto API for encrypted backups]
+    UI --> Export[JSON, CSV and calendar exports]
+    Worker[Service worker] --> Cache[(Cached app shell and assets)]
+    Worker -->|Same-origin requests| Static[Static app files]
+    UI --> Worker
+```
+
+Habit records stay in browser storage. The service worker handles same-origin app resources so the interface can continue to load after the app shell has been cached.
+
+## Test suite
+
+The repository includes browser-backed unit tests and Playwright smoke tests. To run them locally:
+
+```sh
+npm install --no-save --no-audit --no-fund playwright@1.56.1
+npx playwright install chromium
+node --test tests/unit.cjs tests/smoke.cjs
+```
+
+On Linux CI runners, install Chromium's system dependencies with `npx playwright install --with-deps chromium`. The browser suite covers core navigation, habit management, backup and restore, themes, exports, responsive behavior, accessibility, and offline app-shell behavior.
+
 ## Project structure
 
 | File | Purpose |
@@ -143,7 +192,7 @@ http://localhost:4173/?selftest=1
 | `themes.js` | Built-in theme palettes |
 | `packs.js` | Starter habit packs |
 | `manifest.json` | PWA metadata |
-| `sw.js` | Offline caching and updates |
+| `sw.js` | Offline caching and updates |\n| `tests/unit.cjs` | Browser-backed unit tests for core logic |\n| `tests/smoke.cjs` | Playwright end-to-end and PWA smoke tests |\n| `CONTRIBUTING.md` | Local setup, test commands, and contribution guidance |
 | `.github/workflows/ci.yaml` | Continuous integration checks |
 
 ## Back up your habits
