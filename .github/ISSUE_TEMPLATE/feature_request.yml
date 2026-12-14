@@ -1,0 +1,47 @@
+name: Feature request
+description: Suggest a focused improvement to Habit Tracker.
+title: "feature: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please describe the user problem first. Habit Tracker is privacy-first and offline-capable, so consider whether a request changes local data handling or adds network access.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem should this solve?
+      description: Who encounters this problem, and when?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior you would like to see.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Any workaround or other approach you have considered.
+    validations:
+      required: false
+  - type: dropdown
+    id: privacy
+    attributes:
+      label: Does this affect privacy, storage, or network behavior?
+      options:
+        - "No"
+        - "Yes"
+        - "Not sure"
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Additional context or mockups
+      description: Do not include personal habit records or unencrypted backups.
+    validations:
+      required: false
