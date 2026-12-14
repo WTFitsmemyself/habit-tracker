@@ -127,6 +127,54 @@ async function main() {
     await restoredHabit.waitFor();
     assert.equal(await restoredHabit.getAttribute('aria-pressed'), 'true');
 
+    // A malformed JSON file must be rejected without replacing the current data.
+    const corruptChooserPromise = page.waitForEvent('filechooser');
+    await page.locator('#tabs [data-view="settings"]').click();
+    await page.getByText('Import', { exact: true }).click();
+    const corruptChooser = await corruptChooserPromise;
+    const importAlertPromise = page.waitForEvent('dialog');
+    await corruptChooser.setFiles({
+      name: 'corrupt-backup.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from('{ this is not valid JSON')
+    });
+    const importAlert = await importAlertPromise;
+    assert.match(importAlert.message(), /Import failed/);
+    await importAlert.accept();
+    await page.locator('#tabs [data-view="today"]').click();
+    await page.locator('#done-count-btn').click();
+    await restoredHabit.waitFor();
+    assert.equal(await restoredHabit.getAttribute('aria-pressed'), 'true');
+
+    // Create an automatic snapshot, remove active app data, and restore the snapshot.
+    await page.locator('#tabs [data-view="settings"]').click();
+    page.once('dialog', dialog => dialog.dismiss());
+    const autoBackupDownloadPromise = page.waitForEvent('download');
+    await page.getByText('Export JSON', { exact: true }).click();
+    await autoBackupDownloadPromise;
+    await page.evaluate(() => {
+      for (const key of Object.keys(localStorage)) {
+        if (key === 'ht:meta:v1' || key.startsWith('ht:d:') || key.startsWith('ht:n:')) {
+          localStorage.removeItem(key);
+        }
+      }
+    });
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.locator('#tabs [data-view="settings"]').click();
+    // Accept the synchronous confirm inside the dialog handler so the click can finish.
+    const restoreDialogPromise = page.waitForEvent('dialog').then(async dialog => {
+      assert.match(dialog.message(), /Overwrite current data/);
+      await dialog.accept();
+      return dialog;
+    });
+    await page.locator('.grouped-row').filter({ hasText: 'Restore Auto-Backup' }).click();
+    await restoreDialogPromise;
+    await page.locator('#tabs [data-view="today"]').click();
+    await page.locator('#done-count-btn').click();
+    const autoRestoredHabit = page.getByRole('button', { name: 'Mark Evening journaling not done' });
+    await autoRestoredHabit.waitFor();
+    assert.equal(await autoRestoredHabit.getAttribute('aria-pressed'), 'true');
+
     assert.deepEqual(pageErrors, [], `Unexpected browser errors: ${pageErrors.join('; ')}`);
 
     // The app's built-in functional self-test should report no failures.
