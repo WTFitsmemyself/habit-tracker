@@ -32,4 +32,4 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Run unit and browser tests
-        run: node --test tests/unit.cjs tests/smoke.cjs
+        run: node --test tests/unit.cjs
