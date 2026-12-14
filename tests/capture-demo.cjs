@@ -58,6 +58,15 @@ async function main() {
     // Build reproducible, non-personal demo content using the actual app UI.
     await page.locator('#tabs [data-view="settings"]').click();
     await page.locator('#view .grouped-row').filter({ hasText: 'Load sample data' }).click();
+    // Avoid capturing the transient success toast or a first-run backup reminder.
+    await page.locator('.toast').waitFor({ state: 'detached' });
+    await page.evaluate(() => {
+      const key = 'ht:meta:v1';
+      const meta = JSON.parse(localStorage.getItem(key) || '{}');
+      meta.lastBackupAt = Date.now();
+      localStorage.setItem(key, JSON.stringify(meta));
+    });
+    await page.reload({ waitUntil: 'networkidle' });
 
     const outputDir = path.join(process.cwd(), 'docs', 'screenshots');
     fs.mkdirSync(outputDir, { recursive: true });
