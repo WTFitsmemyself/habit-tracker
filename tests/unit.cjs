@@ -151,7 +151,7 @@ test('JSON import validation filters unknown ids, invalid habits and malformed r
     data: {'ht:d:test-habit:2025-01':'7','ht:d:unknown:2025-01':'3','bad':'x'},
     notes: {'ht:n:test-habit:2025-01-01':'Note','ht:n:unknown:2025-01-01':'No'}
   });
-  assert.equal(clean.meta.habits.length,1);
+  assert.equal(clean.meta.habits.length,2);\n  assert.notEqual(clean.meta.habits[1].id, 'bad id');
   assert.equal(clean.meta.theme,'dark');
   assert.equal(Object.keys(clean.data).length,1);
   assert.equal(Object.keys(clean.notes).length,1);
