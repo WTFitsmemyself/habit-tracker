@@ -242,7 +242,7 @@ async function main() {
     const csvPath = '/tmp/habit-tracker-e2e.csv';
     await csvDownload.saveAs(csvPath);
     const csvText = require('node:fs').readFileSync(csvPath, 'utf8');
-    assert.match(csvText, /^Date,Habit,Status,Note,TimeOfDay\\n/);
+    assert.ok(csvText.startsWith('Date,Habit,Status,Note,TimeOfDay\n'), 'CSV should start with the expected header and newline');
     assert.match(csvText, /"Evening journaling","Done"/);
 
     assert.deepEqual(pageErrors, [], `Unexpected browser errors: ${pageErrors.join('; ')}`);
