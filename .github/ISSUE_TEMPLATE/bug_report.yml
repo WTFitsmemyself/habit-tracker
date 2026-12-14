@@ -1,0 +1,66 @@
+name: Bug report
+description: Report a reproducible problem in Habit Tracker.
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve Habit Tracker. Please do not attach private habit exports or personal data.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the behavior you observed.
+      placeholder: The app...
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Include the smallest set of steps that reliably reproduces the issue.
+      placeholder: |
+        1. Open Settings...
+        2. Select...
+        3. Observe...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and version
+      placeholder: Chrome 131, Safari 18, Firefox 133...
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Operating system and device
+      placeholder: Windows 11, macOS, Android, iOS...
+    validations:
+      required: true
+  - type: dropdown
+    id: fresh-profile
+    attributes:
+      label: Does it also happen in a fresh/private browser profile?
+      options:
+        - "Yes"
+        - "No"
+        - "Not tested"
+    validations:
+      required: true
+  - type: textarea
+    id: console
+    attributes:
+      label: Relevant console error (optional)
+      description: Remove personal information, tokens, URLs with private data, and habit details before sharing.
+      render: text
+    validations:
+      required: false
