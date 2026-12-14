@@ -177,6 +177,15 @@ async function main() {
       `iPhone PWA emulation was not enabled: ${JSON.stringify(pwaMode)}`
     );
 
+    // For long-form README captures, let the tab bar flow after the content
+    // instead of floating over the middle of a full-page screenshot.
+    await iphonePage.addStyleTag({
+      content: `
+        #tabs { position: relative !important; inset: auto !important; z-index: 1 !important; }
+        #view { padding-bottom: 24px !important; }
+      `
+    });
+
     // Capture the three primary views in standalone iPhone dimensions.
     await iphonePage.locator('#tabs [data-view="today"]').click();
     const iphoneMoreToday = iphonePage.locator('#view .expander').filter({ hasText: 'more today' });
