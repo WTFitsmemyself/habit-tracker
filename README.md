@@ -6,7 +6,8 @@ A privacy-first, offline-first habit tracker built as a lightweight Progressive 
 
 [**Open the live app**](https://ashutoshchopde.github.io/habit-tracker/) · [Report a bug](https://github.com/ashutoshchopde/habit-tracker/issues/new?template=bug_report.yml) · [Request a feature](https://github.com/ashutoshchopde/habit-tracker/issues/new?template=feature_request.yml)
 
-[![CI](https://github.com/ashutoshchopde/habit-tracker/actions/workflows/ci.yaml/badge.svg)](https://github.com/ashutoshchopde/habit-tracker/actions/workflows/ci.yaml)\n![Vanilla JavaScript](https://img.shields.io/badge/JavaScript-Vanilla-yellow)
+[![CI](https://github.com/ashutoshchopde/habit-tracker/actions/workflows/ci.yaml/badge.svg)](https://github.com/ashutoshchopde/habit-tracker/actions/workflows/ci.yaml)
+![Vanilla JavaScript](https://img.shields.io/badge/JavaScript-Vanilla-yellow)
 ![Runtime dependencies](https://img.shields.io/badge/runtime%20dependencies-0-brightgreen)
 ![PWA](https://img.shields.io/badge/PWA-installable-blue)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
