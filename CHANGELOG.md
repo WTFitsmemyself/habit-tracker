@@ -1,0 +1,21 @@
+# Changelog
+
+All notable project changes are documented here.
+
+## [6.0.0] — first tagged release
+
+The first planned public release, aligned with the application's displayed version 6. Publish the corresponding Git tag and GitHub Release after this launch PR is merged.
+
+### Highlights
+
+- Private, local-first habit tracking with browser-local storage and no user accounts.
+- Daily, weekday, weekend, weekly, fortnightly, custom-frequency, and selected-day schedules.
+- Completion history, current and best streaks, grace days, notes, monthly heatmaps, and progress insights.
+- Starter habit packs, light/dark/system appearance, built-in palettes, and custom themes.
+- JSON import/export, optional password-encrypted exports, CSV export, calendar export, and rotating local backups.
+- Installable Progressive Web App with cached app-shell support for offline use.
+- Browser-backed unit and Playwright tests, CI checks, and reproducible product screenshot capture.
+
+### Privacy and security notes
+
+Habit records stay in browser storage. The service worker makes same-origin requests for navigation and cached asset refreshes; the app does not include analytics or third-party tracking. See [SECURITY.md](SECURITY.md) for the precise architecture and encrypted-export details.

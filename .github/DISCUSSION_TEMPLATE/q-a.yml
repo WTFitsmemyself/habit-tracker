@@ -1,0 +1,28 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ask questions about using Habit Tracker, backups, themes, offline behavior, or contributing.
+
+        Please do not include private habit data, backup files, passwords, or security vulnerability details.
+  - type: textarea
+    id: question
+    attributes:
+      label: What would you like help with?
+      placeholder: I am trying to...
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: What have you tried?
+      description: Include the relevant screen, steps, and what you expected to happen.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Browser and device
+      placeholder: e.g. Safari on iPhone, Chrome on Android, Firefox on Linux
+    validations:
+      required: false

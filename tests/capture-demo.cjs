@@ -188,7 +188,7 @@ async function main() {
     }
     await iphonePage.screenshot({
       path: path.join(outputDir, 'today-iphone-pwa.png'),
-      fullPage: true,
+      fullPage: false,
       animations: 'disabled'
     });
 
@@ -196,7 +196,7 @@ async function main() {
     await iphonePage.getByRole('heading', { name: 'Stats' }).waitFor();
     await iphonePage.screenshot({
       path: path.join(outputDir, 'stats-iphone-pwa.png'),
-      fullPage: true,
+      fullPage: false,
       animations: 'disabled'
     });
 
@@ -205,7 +205,7 @@ async function main() {
     await iphonePage.getByText('Installed ✓', { exact: true }).waitFor();
     await iphonePage.screenshot({
       path: path.join(outputDir, 'settings-iphone-pwa.png'),
-      fullPage: true,
+      fullPage: false,
       animations: 'disabled'
     });
 

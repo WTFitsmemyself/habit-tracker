@@ -1,0 +1,41 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping shape Habit Tracker. Ideas are welcome, including small usability improvements and bigger product directions.
+
+        Please describe the problem first; implementation details are optional.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: Describe the situation that prompted this idea.
+      placeholder: I want to...
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would make this easier?
+      description: Describe the outcome you would like to see.
+      placeholder: It would help if...
+    validations:
+      required: true
+  - type: dropdown
+    id: audience
+    attributes:
+      label: Who would benefit?
+      options:
+        - Most Habit Tracker users
+        - People building a specific routine
+        - Users with accessibility needs
+        - Not sure yet
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or extra context
+      description: Optional examples, sketches, or workarounds you have tried.
+    validations:
+      required: false

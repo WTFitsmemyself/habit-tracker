@@ -37,11 +37,18 @@ jobs:
         run: node --test tests/unit.cjs tests/smoke.cjs
       - name: Capture genuine product screenshots
         run: node tests/capture-demo.cjs
-      - name: Upload product screenshots
+      - name: Build compact product tour GIF
+        run: |
+          python3 -m venv /tmp/habit-tracker-gif-env
+          /tmp/habit-tracker-gif-env/bin/pip install --disable-pip-version-check Pillow
+          /tmp/habit-tracker-gif-env/bin/python tests/build-demo-gif.py
+      - name: Upload product screenshots and demo GIF
         uses: actions/upload-artifact@v4
         with:
           name: habit-tracker-demo-screenshots
-          path: docs/screenshots/*.png
+          path: |
+            docs/screenshots/*.png
+            docs/demo/*.gif
           if-no-files-found: error
           retention-days: 7
 
@@ -51,15 +58,17 @@ jobs:
       - name: Commit screenshots to documentation branch
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'docs/embed-readme-screenshots-')
         run: |
-          mkdir -p /tmp/habit-tracker-captured
-          cp docs/screenshots/*.png /tmp/habit-tracker-captured/
+          mkdir -p /tmp/habit-tracker-captured/screenshots /tmp/habit-tracker-captured/demo
+          cp docs/screenshots/*.png /tmp/habit-tracker-captured/screenshots/
+          cp docs/demo/*.gif /tmp/habit-tracker-captured/demo/
           git fetch origin "$GITHUB_HEAD_REF"
           git switch --detach FETCH_HEAD
-          mkdir -p docs/screenshots
-          cp /tmp/habit-tracker-captured/*.png docs/screenshots/
+          mkdir -p docs/screenshots docs/demo
+          cp /tmp/habit-tracker-captured/screenshots/*.png docs/screenshots/
+          cp /tmp/habit-tracker-captured/demo/*.gif docs/demo/
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/screenshots/*.png
+          git add docs/screenshots/*.png docs/demo/*.gif
           if git diff --cached --quiet; then
             echo "Screenshots are already up to date."
             exit 0
