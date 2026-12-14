@@ -193,7 +193,9 @@ On Linux CI runners, install Chromium's system dependencies with `npx playwright
 | `packs.js` | Starter habit packs |
 | `manifest.json` | PWA metadata |
 | `sw.js` | Offline caching and updates |
-| `tests/unit.cjs` | Browser-backed unit tests for core logic |\n| `tests/smoke.cjs` | Playwright end-to-end and PWA smoke tests |\n| `CONTRIBUTING.md` | Local setup, test commands, and contribution guidance |
+| `tests/unit.cjs` | Browser-backed unit tests for core logic |
+| `tests/smoke.cjs` | Playwright end-to-end and PWA smoke tests |
+| `CONTRIBUTING.md` | Local setup, test commands, and contribution guidance |
 | `.github/workflows/ci.yaml` | Continuous integration checks |
 
 ## Back up your habits
