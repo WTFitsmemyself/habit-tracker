@@ -4,9 +4,9 @@
 
 A privacy-first, offline-first habit tracker built as a lightweight Progressive Web App. Create routines, track streaks, and review your progress — without accounts, subscriptions, or cloud sync.
 
-[**Open the live app**](https://ashutoshchopde.github.io/habit-tracker/) · [Report a bug](https://github.com/ashutoshchopde/habit-tracker/issues) · [Request a feature](https://github.com/ashutoshchopde/habit-tracker/issues)
+[**Open the live app**](https://ashutoshchopde.github.io/habit-tracker/) · [Report a bug](https://github.com/ashutoshchopde/habit-tracker/issues/new?template=bug_report.yml) · [Request a feature](https://github.com/ashutoshchopde/habit-tracker/issues/new?template=feature_request.yml)
 
-![Vanilla JavaScript](https://img.shields.io/badge/JavaScript-Vanilla-yellow)
+[![CI](https://github.com/ashutoshchopde/habit-tracker/actions/workflows/ci.yaml/badge.svg)](https://github.com/ashutoshchopde/habit-tracker/actions/workflows/ci.yaml)\n![Vanilla JavaScript](https://img.shields.io/badge/JavaScript-Vanilla-yellow)
 ![Runtime dependencies](https://img.shields.io/badge/runtime%20dependencies-0-brightgreen)
 ![PWA](https://img.shields.io/badge/PWA-installable-blue)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
@@ -92,15 +92,15 @@ Sample data is stored in that browser's local storage. Use a separate browser pr
 
 ## Screenshots and demo GIF
 
-The repository does not yet include captured UI screenshots. Rather than publish mockups as if they were the running product, we welcome genuine captures from the live app.
+The CI workflow captures the real application in Chromium using the built-in sample-data flow. Each successful workflow run publishes a `habit-tracker-demo-screenshots` artifact containing:
 
-A useful first visual set would include:
-- **Today:** sample habits with a mix of completed and pending items.
-- **Stats:** the monthly heatmap and per-habit progress.
-- **Settings:** Appearance and theme choices.
-- **Mobile:** the Today view at a phone-sized viewport.
+- `today-desktop.png` — Today view at desktop width.
+- `stats-desktop.png` — progress and activity heatmap.
+- `settings-desktop.png` — Settings and personalization options.
+- `today-mobile.png` — Today view at phone width.
 
-For a screenshot or short demo GIF, use the sample-data walkthrough above, keep personal information out of the browser, and capture the app itself rather than browser tabs or unrelated desktop content. Prefer optimized PNG or WebP images; keep GIFs short and focused. Add assets under `docs/screenshots/` and use relative paths in the README so they render reliably on GitHub.
+Open the [latest CI workflow runs](https://github.com/ashutoshchopde/habit-tracker/actions/workflows/ci.yaml), select a successful run, and download its screenshot artifact. Captures use app-generated sample data, not user records or generated mockups.
+
 
 ## Privacy and offline architecture
 
@@ -216,6 +216,8 @@ Useful contribution areas include:
 - Mobile usability and responsive layouts.
 - Documentation and translations.
 - Bug fixes and performance improvements.
+
+Start with an issue labeled [good first issue](https://github.com/ashutoshchopde/habit-tracker/labels/good%20first%20issue), or use the structured [bug report](https://github.com/ashutoshchopde/habit-tracker/issues/new?template=bug_report.yml) and [feature request](https://github.com/ashutoshchopde/habit-tracker/issues/new?template=feature_request.yml) forms. Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
 ## Roadmap
 
