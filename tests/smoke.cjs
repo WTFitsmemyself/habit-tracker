@@ -206,12 +206,28 @@ async function main() {
     const encryptedChooserPromise = page.waitForEvent('filechooser');
     await page.getByText('Import', { exact: true }).click();
     const encryptedChooser = await encryptedChooserPromise;
-    page.once('dialog', dialog => dialog.accept('habit-test-password'));
-    page.once('dialog', async dialog => {
-      assert.match(dialog.message(), /Replace all current data/);
-      await dialog.accept();
-    });
+    const importDialogMessages = [];
+    let resolveImportDialogs;
+    const importDialogsComplete = new Promise(resolve => { resolveImportDialogs = resolve; });
+    const handleImportDialog = async dialog => {
+      importDialogMessages.push(dialog.message());
+      if (/Encrypted backup\\. Enter password/.test(dialog.message())) {
+        await dialog.accept('habit-test-password');
+      } else if (/Replace all current data/.test(dialog.message())) {
+        await dialog.accept();
+        resolveImportDialogs();
+      } else {
+        await dialog.dismiss();
+        throw new Error(`Unexpected import dialog: ${dialog.message()}`);
+      }
+    };
+    page.on('dialog', handleImportDialog);
     await encryptedChooser.setFiles(encryptedPath);
+    await importDialogsComplete;
+    page.off('dialog', handleImportDialog);
+    assert.equal(importDialogMessages.length, 2, 'Expected password and replace confirmation prompts');
+    assert.match(importDialogMessages[0], /Encrypted backup\\. Enter password/);
+    assert.match(importDialogMessages[1], /Replace all current data/);
     await page.locator('#tabs [data-view="today"]').click();
     await page.locator('#done-count-btn').click();
     const encryptedRestoredHabit = page.getByRole('button', { name: 'Mark Evening journaling not done' });
