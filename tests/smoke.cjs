@@ -245,6 +245,77 @@ async function main() {
     assert.ok(csvText.startsWith('Date,Habit,Status,Note,TimeOfDay\n'), 'CSV should start with the expected header and newline');
     assert.match(csvText, /"Evening journaling","Done"/);
 
+    // Habit management: edit a habit, persist the change, then delete it with confirmation.
+    const managementContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const managementPage = await managementContext.newPage();
+    const managementErrors = [];
+    managementPage.on('pageerror', error => managementErrors.push(error.message));
+    await managementPage.goto(origin, { waitUntil: 'networkidle' });
+    await managementPage.getByRole('heading', { name: 'Today' }).waitFor();
+
+    await managementPage.getByRole('button', { name: 'Add habit' }).click();
+    await managementPage.getByPlaceholder('e.g. Read').fill('Evening routine');
+    await managementPage.locator('#modal-content').getByRole('button', { name: 'Save' }).click();
+    const originalHabitRow = managementPage.getByRole('button', { name: 'Open Evening routine' });
+    await originalHabitRow.waitFor();
+    await originalHabitRow.click();
+    await managementPage.locator('#modal-content').getByRole('button', { name: 'Edit' }).click();
+    await managementPage.getByPlaceholder('e.g. Read').fill('Evening routine updated');
+    await managementPage.locator('#modal-content').getByRole('button', { name: 'Save' }).click();
+    const editedHabitRow = managementPage.getByRole('button', { name: 'Open Evening routine updated' });
+    await editedHabitRow.waitFor();
+    await managementPage.reload({ waitUntil: 'networkidle' });
+    await editedHabitRow.waitFor();
+
+    await editedHabitRow.click();
+    await managementPage.locator('#modal-content').getByRole('button', { name: 'Edit' }).click();
+    const deleteConfirmPromise = managementPage.waitForEvent('dialog').then(async dialog => {
+      assert.match(dialog.message(), /Delete all history/);
+      await dialog.accept();
+    });
+    await managementPage.locator('#modal-content').getByRole('button', { name: 'Delete' }).click();
+    await deleteConfirmPromise;
+    await editedHabitRow.waitFor({ state: 'detached' });
+
+    // Appearance and a named theme preset both survive a reload.
+    await managementPage.locator('#tabs [data-view="settings"]').click();
+    await managementPage.locator('#view .grouped-row').filter({ hasText: 'Appearance' }).click();
+    await managementPage.locator('#modal-content').getByText('Dark', { exact: true }).click();
+    assert.equal(await managementPage.locator('html').getAttribute('data-theme'), 'dark');
+    await managementPage.reload({ waitUntil: 'networkidle' });
+    assert.equal(await managementPage.locator('html').getAttribute('data-theme'), 'dark');
+
+    await managementPage.locator('#tabs [data-view="settings"]').click();
+    await managementPage.locator('#view .grouped-row').filter({ hasText: 'Theme' }).click();
+    await managementPage.locator('#modal-content').getByText('GitHub', { exact: true }).click();
+    const githubThemeCss = await managementPage.locator('#theme-override').textContent();
+    assert.match(githubThemeCss, /#0D1117/);
+    await managementPage.reload({ waitUntil: 'networkidle' });
+    assert.match(await managementPage.locator('#theme-override').textContent(), /#0D1117/);
+
+    // Reminder export uses the downloadable .ics fallback when Web Share is unavailable.
+    await managementPage.evaluate(() => {
+      Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
+    });
+    assert.equal(await managementPage.evaluate(() => typeof navigator.share), 'undefined');
+    await managementPage.locator('#tabs [data-view="today"]').click();
+    await managementPage.getByRole('button', { name: 'Add habit' }).click();
+    await managementPage.getByPlaceholder('e.g. Read').fill('Calendar export check');
+    await managementPage.locator('#modal-content').getByRole('button', { name: 'Save' }).click();
+    await managementPage.getByRole('button', { name: 'Open Calendar export check' }).click();
+    const reminderDownloadPromise = managementPage.waitForEvent('download');
+    await managementPage.getByRole('button', { name: /Reminder/ }).click();
+    const reminderDownload = await reminderDownloadPromise;
+    const icsPath = '/tmp/habit-tracker-e2e-calendar.ics';
+    await reminderDownload.saveAs(icsPath);
+    const icsText = require('node:fs').readFileSync(icsPath, 'utf8');
+    assert.match(icsText, /BEGIN:VCALENDAR/);
+    assert.match(icsText, /SUMMARY:Calendar export check/);
+    assert.match(icsText, /RRULE:FREQ=DAILY/);
+    assert.match(icsText, /END:VCALENDAR/);
+    assert.deepEqual(managementErrors, [], `Unexpected management browser errors: ${managementErrors.join('; ')}`);
+    await managementContext.close();
+
     assert.deepEqual(pageErrors, [], `Unexpected browser errors: ${pageErrors.join('; ')}`);
 
     // The app's built-in functional self-test should report no failures.
