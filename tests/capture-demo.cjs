@@ -127,6 +127,9 @@ async function main() {
     // as an iPhone PWA preview rather than a physical-device capture.
     iphoneContext = await browser.newContext({
       ...devices['iPhone 15 Pro'],
+      // Explicitly pin the iPhone 15 Pro CSS viewport (deviceScaleFactor 3).
+      viewport: { width: 393, height: 852 },
+      deviceScaleFactor: 3,
       locale: 'en-US',
       timezoneId: 'Asia/Kolkata',
       colorScheme: 'light',
@@ -169,12 +172,14 @@ async function main() {
     const pwaMode = await iphonePage.evaluate(() => ({
       standalone: window.matchMedia('(display-mode: standalone)').matches,
       iosStandalone: navigator.standalone === true,
-      coarsePointer: window.matchMedia('(pointer: coarse)').matches
+      coarsePointer: window.matchMedia('(pointer: coarse)').matches,
+      width: window.innerWidth,
+      height: window.innerHeight
     }));
     assert.deepEqual(
       pwaMode,
-      { standalone: true, iosStandalone: true, coarsePointer: true },
-      `iPhone PWA emulation was not enabled: ${JSON.stringify(pwaMode)}`
+      { standalone: true, iosStandalone: true, coarsePointer: true, width: 393, height: 852 },
+      `iPhone PWA emulation or viewport was not enabled: ${JSON.stringify(pwaMode)}`
     );
 
     // Capture the three primary views in standalone iPhone dimensions.
