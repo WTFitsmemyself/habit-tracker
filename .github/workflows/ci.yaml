@@ -15,7 +15,7 @@ jobs:
         with:
           node-version: '20'
       - name: Syntax check
-        run: node --check app.js && node --check theme.js && node --check sw.js && node --check tests/unit.cjs
+        run: node --check app.js && node --check theme.js && node --check sw.js && node --check tests/unit.cjs && node --check tests/capture-demo.cjs
       - name: Undefined reference check
         run: npx --yes eslint@8 app.js theme.js sw.js
       - name: Verify critical functions exist
@@ -33,3 +33,12 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Run unit and browser smoke tests
         run: node --test tests/unit.cjs tests/smoke.cjs
+      - name: Capture genuine product screenshots
+        run: node tests/capture-demo.cjs
+      - name: Upload product screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: habit-tracker-demo-screenshots
+          path: docs/screenshots/*.png
+          if-no-files-found: error
+          retention-days: 7
