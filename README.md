@@ -91,17 +91,27 @@ For a quick product tour, open the app in a fresh browser profile and:
 
 Sample data is stored in that browser's local storage. Use a separate browser profile for a clean demo, and export any personal data before clearing site storage.
 
-## Screenshots and demo GIF
+## Screenshots
 
-The CI workflow captures the real application in Chromium using the built-in sample-data flow. Each successful workflow run publishes a `habit-tracker-demo-screenshots` artifact containing:
+These screenshots are captured from the running application in Chromium using the built-in synthetic sample-data flow. They show the actual interface, not mockups.
 
-- `today-desktop.png` — Today view at desktop width.
-- `stats-desktop.png` — progress and activity heatmap.
-- `settings-desktop.png` — Settings and personalization options.
-- `today-mobile.png` — Today view at phone width.
+### Today
 
-Open the [latest CI workflow runs](https://github.com/ashutoshchopde/habit-tracker/actions/workflows/ci.yaml), select a successful run, and download its screenshot artifact. Captures use app-generated sample data, not user records or generated mockups.
+![Habit Tracker Today view on desktop](docs/screenshots/today-desktop.png)
 
+### Progress
+
+![Habit Tracker Stats view with monthly activity heatmap](docs/screenshots/stats-desktop.png)
+
+### Settings
+
+![Habit Tracker Settings view with appearance and personalization options](docs/screenshots/settings-desktop.png)
+
+### Mobile
+
+![Habit Tracker Today view at phone width](docs/screenshots/today-mobile.png)
+
+For a fresh capture set, open the [latest CI workflow runs](https://github.com/ashutoshchopde/habit-tracker/actions/workflows/ci.yaml) and download the `habit-tracker-demo-screenshots` artifact from a successful run. The committed images are stable copies; the downloadable CI artifact is retained for 7 days.
 
 ## Privacy and offline architecture
 
