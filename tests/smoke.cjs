@@ -219,10 +219,10 @@ async function main() {
     await offlineContext.close();
 
     // Check keyboard access, accessible labels, touch targets, and narrow-screen layouts.
+    // Keep this context keyboard-capable; responsive sizing is tested by viewport,
+    // while mobile touch emulation can interfere with keyboard activation in Chromium.
     const uxContext = await browser.newContext({
-      viewport: { width: 320, height: 740 },
-      isMobile: true,
-      hasTouch: true
+      viewport: { width: 320, height: 740 }
     });
     const uxPage = await uxContext.newPage();
     const uxErrors = [];
