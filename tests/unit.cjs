@@ -48,8 +48,11 @@ after(async () => {
 });
 
 const call = (name, ...args) => page.evaluate(({ name, args }) => {
+  const revive = value => value && typeof value === 'object' && value.__date
+    ? new Date(value.__date)
+    : value;
   const fn = window.__HT_TEST_API__[name];
-  return fn(...args);
+  return fn(...args.map(revive));
 }, { name, args });
 
 const habit = (overrides = {}) => ({
@@ -67,7 +70,7 @@ test('test hooks are opt-in and app constants are present', async () => {
 });
 
 test('date, bitmask and identifier helpers', async () => {
-  assert.equal(await call('formatLocalDate', '2025-01-15'), '2025-01-15');
+  assert.equal(await call('formatLocalDate', {__date:'2025-01-15T00:00:00'}), '2025-01-15');
   assert.equal(await call('daysInMonth', 2024, 1), 29);
   assert.equal(await call('daysInMonth', 2025, 1), 28);
   assert.equal(await call('getBit', 8, 3), 1);
@@ -94,7 +97,7 @@ test('input sanitizers reject invalid values and normalize user input', async ()
 });
 
 test('habit scheduling supports weekdays, weekends, selected days and pause/start dates', async () => {
-  const monday = new Date(2025,0,6), saturday = new Date(2025,0,4);
+  const monday = {__date:'2025-01-06T00:00:00'}, saturday = {__date:'2025-01-04T00:00:00'};
   assert.equal(await call('isScheduledOn', habit({type:'weekdays'}), monday), true);
   assert.equal(await call('isScheduledOn', habit({type:'weekdays'}), saturday), false);
   assert.equal(await call('isScheduledOn', habit({type:'weekend'}), saturday), true);
@@ -111,7 +114,7 @@ test('weekly and monthly targets match schedule definitions', async () => {
   }
   assert.equal(await call('expectedForWeek', habit({type:'specific_days',specificDays:[1,3]}), monday), 2);
   assert.equal(await call('expectedForWeek', habit({paused:true}), monday), 0);
-  assert.equal(await call('expectedForMonth', habit({type:'daily'}), 2025, 0, new Date(2025,0,10)), 10);
+  assert.equal(await call('expectedForMonth', habit({type:'daily'}), 2025, 0, {__date:'2025-01-10T00:00:00'}), 10);
   assert.equal(await call('expectedForMonth', habit({type:'weekdays'}), 2025, 0, new Date(2025,0,10)), 8);
 });
 
@@ -121,7 +124,7 @@ test('completion storage, cache invalidation and completion counts', async () =>
   await call('saveMonth', 'test-habit', 2025, 0, 5);
   assert.equal(await call('loadMonth', 'test-habit', 2025, 0), 5);
   assert.equal(await call('completedInMonth', habit({}), 2025, 0), 2);
-  assert.equal(await call('countDoneInRange', habit({}), new Date(2025,0,1), new Date(2025,0,3)), 2);
+  assert.equal(await call('countDoneInRange', habit({}), {__date:'2025-01-01T00:00:00'}, {__date:'2025-01-03T00:00:00'}), 2);
 });
 
 test('progress status and percentages handle zero, thresholds and over-completion', async () => {
@@ -137,7 +140,7 @@ test('streak calculation reports current and best streaks', async () => {
   await page.evaluate(() => localStorage.clear());
   await call('resetMonthCache');
   await call('saveMonth', 'streak-habit', 2025, 0, 7);
-  const result = await call('computeStreaks', habit({id:'streak-habit'}), new Date(2025,0,3));
+  const result = await call('computeStreaks', habit({id:'streak-habit'}), {__date:'2025-01-03T00:00:00'});
   assert.deepEqual(result, {current:3,best:3});
   assert.deepEqual(await call('computeStreaks', habit({id:'streak-habit',paused:true}), new Date(2025,0,3)), {current:0,best:0});
 });
