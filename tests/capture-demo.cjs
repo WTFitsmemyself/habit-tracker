@@ -35,7 +35,7 @@ async function waitForServer(url, child) {
 
 async function main() {
   const port = await reservePort();
-  const origin = \`http://127.0.0.1:\${port}\`;
+  const origin = `http://127.0.0.1:${port}`;
   const server = spawn('python3', ['-m', 'http.server', String(port), '--bind', '127.0.0.1'], {
     cwd: process.cwd(),
     stdio: 'ignore'
@@ -108,8 +108,8 @@ async function main() {
       animations: 'disabled'
     });
 
-    assert.deepEqual(pageErrors, [], \`Unexpected browser errors while capturing screenshots: \${pageErrors.join('; ')}\`);
-    console.log(\`Captured product screenshots in \${outputDir}\`);
+    assert.deepEqual(pageErrors, [], `Unexpected browser errors while capturing screenshots: ${pageErrors.join('; ')}`);
+    console.log(`Captured product screenshots in ${outputDir}`);
   } finally {
     if (browser) await browser.close();
     server.kill('SIGTERM');
