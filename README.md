@@ -1,115 +1,181 @@
 # Habit Tracker
 
-A **privacy-first**, offline habit tracker that works without accounts, subscriptions or cloud sync.
+**Build better habits. Track your progress. Own your data.**
 
-![Made with vanilla JS](https://img.shields.io/badge/made%20with-vanilla%20JS-yellow)
-![No dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
+A privacy-first, offline-first habit tracker built as a lightweight Progressive Web App. Create routines, track streaks, and review your progress — without accounts, subscriptions, or cloud sync.
+
+[**Open the live app**](https://ashutoshchopde.github.io/habit-tracker/) · [Report a bug](https://github.com/ashutoshchopde/habit-tracker/issues) · [Request a feature](https://github.com/ashutoshchopde/habit-tracker/issues)
+
+![Vanilla JavaScript](https://img.shields.io/badge/JavaScript-Vanilla-yellow)
+![Runtime dependencies](https://img.shields.io/badge/runtime%20dependencies-0-brightgreen)
 ![PWA](https://img.shields.io/badge/PWA-installable-blue)
-![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)
-
-**Live:** https://ashutoshchopde.github.io/habit-tracker/
+![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
 ---
 
-## ✨ Features
+## Why Habit Tracker?
 
-- **Multiple schedule types** — Daily, Mon–Fri, Weekends, 1×–3×/week, once/2 weeks, custom N/week, specific weekdays.
-- **Time-of-day grouping** — tag habits as Morning, Afternoon, Evening, or Anytime. The Today view auto-filters to the current slot + Anytime, with a "N more today" expander for the rest.
-- **Tap-to-mark** — Tap the circle on any habit to check it off. Full month calendar with per-day notes.
-- **Today ring** — A single ring showing today's completion (X of Y).
-- **Monthly heatmap + insights** — GitHub-style monthly grid; "Best day" and "Most consistent habit" cards after 14 days of data.
-- **Streaks & milestones** — Current/best streak per habit; optional "streak grace" forgives one miss per week. Confetti at 7/30/100 day streaks and when all habits are done.
-- **Shareable streak card** — export a 1080×1080 PNG card via the share sheet.
-- **Habit packs** — Fitness, Reading, Focus, and Sobriety starter sets.
-- **Custom themes** — Nord, Dracula, Catppuccin, Solarized, Gruvbox, GitHub built-in, plus import your own JSON.
-- **Install prompt** — Settings shows an "Install app" row using `beforeinstallprompt` on Chromium and an iOS Share → Add to Home Screen guide.
-- **Import / export** — JSON (with optional AES-GCM passphrase encryption), CSV, and .ics calendar files.
-- **Your habit data stays on your device.** No accounts, cloud storage, analytics or third-party tracking.
+Your habits are personal. Your habit data should stay that way.
 
----
+Habit Tracker is designed to make daily consistency easier while keeping your data on your device. Install it on your phone or desktop, build routines, and review your progress — including when you are offline after the app has been loaded and cached.
 
-## 📱 Install on your phone
+- **Private by design:** habit data is stored in your browser's local storage.
+- **Offline-capable:** a service worker caches the app shell and assets.
+- **No account required:** no registration, subscription, or cloud account.
+- **Lightweight:** built with HTML, CSS, and vanilla JavaScript, with no runtime package dependencies.
 
-### iPhone (Safari only)
-1. Open the hosted URL in **Safari**.
-2. Tap **Share → Add to Home Screen** (or use **Settings → Install app** for a guide).
-3. Launch from the Home Screen — the service worker caches everything for offline use.
+## Features
 
-### Android (Chrome)
-1. Open the URL in **Chrome**.
-2. Tap the **⋮** menu, then **Install app** (or use **Settings → Install app**).
-3. Launch once to cache.
+### Build routines
+- Daily, weekday, weekend, weekly, fortnightly, custom-frequency, and specific-day schedules.
+- Morning, afternoon, evening, and anytime habit groups.
+- Starter habit packs for Fitness, Reading, Focus, and Sobriety.
+- Custom habit icons, colours, and themes.
 
-After the first launch, the app works fully offline. GitHub is only needed for code updates.
+### Stay consistent
+- One-tap habit completion.
+- Current and best streak tracking.
+- Optional weekly streak grace.
+- Streak milestones and completion celebrations.
+- Monthly calendar with per-day notes.
 
----
+### Understand your progress
+- Daily completion ring.
+- Monthly activity heatmap.
+- Best-day and most-consistent-habit insights.
+- Shareable 1080 × 1080 streak cards.
 
-## 🛠 Tech
+### Make it yours
+- Light, dark, and system appearance.
+- Nord, Dracula, Catppuccin, Solarized, Gruvbox, and GitHub themes.
+- Import custom theme JSON.
+- Installable PWA with an Add Habit shortcut.
 
-- **Vanilla HTML / CSS / JavaScript** — no build step, no framework, no runtime dependencies.
-- **localStorage** — habits stored as base36 bitmasks (`ht:d:<id>:YYYY-MM`); notes at `ht:n:<id>:YYYY-MM-DD`; meta at `ht:meta:v1`; two auto-backup slots at `ht:autobackup_1/2`.
-- **Service Worker** — cache-first for assets, network-first for navigation.
-- **Web App Manifest** — installable PWA with standalone display.
-- **WebCrypto** — AES-GCM encryption for JSON exports.
+### Keep control of your data
+- JSON export and import.
+- Optional AES-GCM encrypted JSON exports.
+- CSV export for spreadsheets.
+- Calendar export using `.ics`.
+- Rotating local auto-backups.
 
-### Files
+## Try it now
+
+**Live application:** https://ashutoshchopde.github.io/habit-tracker/
+
+No installation is required to try the app.
+
+### Install on iPhone
+1. Open the live app in Safari.
+2. Tap **Share → Add to Home Screen**.
+3. Launch Habit Tracker from your Home Screen.
+
+### Install on Android
+1. Open the live app in Chrome.
+2. Open the browser menu.
+3. Select **Install app** or **Add to Home Screen**.
+
+The service worker caches the app shell and assets. Navigation requests use a network-first strategy with a cached app-shell fallback, while static assets are served from cache when available and refreshed from the same origin.
+
+## Screenshots
+
+Screenshots and a short demo GIF are planned for a follow-up update. Contributions of screenshots from different screen sizes and themes are welcome.
+
+## Privacy and offline architecture
+
+Habit Tracker does not require an account or remote data service. Habit records are stored in browser `localStorage`.
+
+The service worker:
+- Handles same-origin GET requests only.
+- Uses a network-first strategy for navigation, falling back to the cached app shell when the network is unavailable.
+- Uses cached assets when available and attempts to refresh them from the same origin.
+
+The Content Security Policy restricts connections to the app's own origin. The application does not include analytics or third-party tracking.
+
+**Back up your data:** browser storage is not permanent. Clearing browser or site data can erase your habits. Export your data regularly and keep encrypted export passwords safe.
+
+## Technology
+
+- HTML5
+- CSS3
+- Vanilla JavaScript
+- Browser `localStorage`
+- Service Workers
+- Web App Manifest
+- Web Crypto API
+
+No framework, build step, or runtime package installation is required.
+
+## Run locally
+
+Clone the repository:
+
+```bash
+git clone https://github.com/ashutoshchopde/habit-tracker.git
+cd habit-tracker
+```
+
+Start a local server:
+
+```bash
+python3 -m http.server 4173
+```
+
+Open http://localhost:4173 in your browser.
+
+A local HTTP server is required for service-worker and PWA functionality; opening `index.html` directly through `file://` will not provide the full PWA experience.
+
+### Run the built-in self-test
+
+Open:
+
+```text
+http://localhost:4173/?selftest=1
+```
+
+## Project structure
 
 | File | Purpose |
-|------|---------|
-| `index.html` | App shell |
-| `styles.css` | iOS-style UI (light + dark) |
-| `app.js` | All application logic |
-| `theme.js` | Pre-paint theme + accent loader (synchronous, in `<head>`) |
-| `themes.js` | Six preset palettes (`window.HABIT_THEMES`) |
-| `packs.js` | Four starter habit packs (`window.HABIT_PACKS`) |
+|---|---|
+| `index.html` | Application shell and security policy |
+| `app.js` | Application logic |
+| `styles.css` | UI styling and base themes |
+| `theme.js` | Early theme initialization |
+| `themes.js` | Built-in theme palettes |
+| `packs.js` | Starter habit packs |
 | `manifest.json` | PWA metadata |
-| `sw.js` | Offline service worker |
-| `icon.svg` | App icon (vector) |
-| `icon-180.png` | iOS and manifest icon |
-| `.eslintrc.json` | ESLint config (no-undef gate) |
-| `.github/workflows/ci.yaml` | CI: syntax, ESLint, critical-function grep |
+| `sw.js` | Offline caching and updates |
+| `.github/workflows/ci.yaml` | Continuous integration checks |
 
----
+## Back up your habits
 
-## 🧑‍💻 Run locally
+Your data is stored in your browser, not in a cloud account.
 
-No build step or dependencies. From the repo root run `python3 -m http.server 4173`, then open `http://localhost:4173` in a browser. A local HTTP server is required because service workers need HTTP, not `file://`.
+Use **Settings → Export JSON** to create a backup. You can optionally encrypt the export with a passphrase. CSV is available for spreadsheet use, and `.ics` exports can be imported into compatible calendar applications.
 
----
+Keep your export somewhere safe. The app cannot recover data after browser storage is cleared unless you have a backup.
 
-## 🚀 Deploy your own copy
+## Contributing
 
-1. Fork or create a new public repo.
-2. Upload all files above to the repo root.
-3. Go to **Settings → Pages → Source: Deploy from a branch → Branch: `main` / root → Save**.
-4. Wait about a minute. Your site is live at `https://<username>.github.io/<repo>/`.
+Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
-Then:
-- Update the "Live" link at the top of this README.
-- Bump `CACHE` in `sw.js` and `APP_VERSION` in `app.js` every time you change assets.
+Useful contribution areas include:
+- Browser-based automated tests.
+- Accessibility and keyboard navigation.
+- Mobile usability and responsive layouts.
+- Documentation and translations.
+- Bug fixes and performance improvements.
 
----
+## Roadmap
 
-## 💾 Backups
+Ideas being considered:
+- More detailed long-term habit analytics.
+- Yearly progress visualizations.
+- Improved accessibility and keyboard navigation.
+- More comprehensive browser automation tests.
+- Improved onboarding and documentation.
 
-Habit data lives **only on your phone**. Auto-backups rotate daily into `localStorage`, but they're erased along with the app data if you clear the site — so use Export regularly.
+Have an idea? Open a [feature request](https://github.com/ashutoshchopde/habit-tracker/issues).
 
-- **Settings → Export JSON** — saves a file. Optional passphrase (AES-GCM 256, PBKDF2 100k iterations).
-- **Settings → Export CSV** — for spreadsheets.
-- **Settings → Import** — restores any of the above (plain or encrypted).
-- **Settings → Restore Auto-Backup** — reverts to yesterday's snapshot.
+## License
 
----
-
-## 🔒 Privacy
-
-- **No network requests.** Zero `fetch()`, `XMLHttpRequest`, `WebSocket`, `EventSource`, or `sendBeacon` calls in `app.js`.
-- **CSP enforced.** `default-src 'self'` via meta tag; `connect-src 'self'` blocks accidental third-party traffic.
-- **Service worker** only intercepts same-origin GETs.
-- **No analytics, ads, or telemetry.**
-
----
-
-## 📄 License
-
-MIT
+This project is licensed under the [MIT License](LICENSE).
