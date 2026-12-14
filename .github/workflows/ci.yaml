@@ -8,13 +8,14 @@ on:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
       - name: Syntax check
-        run: node --check app.js && node --check theme.js && node --check sw.js
+        run: node --check app.js && node --check theme.js && node --check sw.js && node --check tests/unit.cjs
       - name: Undefined reference check
         run: npx --yes eslint@8 app.js theme.js sw.js
       - name: Verify critical functions exist
@@ -26,3 +27,9 @@ jobs:
             fi
           done
           echo "All critical functions present"
+      - name: Install Playwright
+        run: npm install --no-save --no-audit --no-fund playwright@1.56.1
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run unit and browser tests
+        run: node --test tests/unit.cjs tests/smoke.cjs
