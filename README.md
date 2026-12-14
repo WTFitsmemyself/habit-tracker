@@ -4,13 +4,15 @@
 
 A privacy-first, offline-first habit tracker built as a lightweight Progressive Web App. Create routines, track streaks, and review your progress — without accounts, subscriptions, or cloud sync.
 
-[**Open the live app**](https://ashutoshchopde.github.io/habit-tracker/) · [Report a bug](https://github.com/ashutoshchopde/habit-tracker/issues/new?template=bug_report.yml) · [Request a feature](https://github.com/ashutoshchopde/habit-tracker/issues/new?template=feature_request.yml)
+[**Open the live app**](https://ashutoshchopde.github.io/habit-tracker/) · [Releases](https://github.com/ashutoshchopde/habit-tracker/releases) · [Report a bug](https://github.com/ashutoshchopde/habit-tracker/issues/new?template=bug_report.yml) · [Request a feature](https://github.com/ashutoshchopde/habit-tracker/issues/new?template=feature_request.yml)
 
 [![CI](https://github.com/ashutoshchopde/habit-tracker/actions/workflows/ci.yaml/badge.svg)](https://github.com/ashutoshchopde/habit-tracker/actions/workflows/ci.yaml)
 ![Vanilla JavaScript](https://img.shields.io/badge/JavaScript-Vanilla-yellow)
 ![Runtime dependencies](https://img.shields.io/badge/runtime%20dependencies-0-brightgreen)
 ![PWA](https://img.shields.io/badge/PWA-installable-blue)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
+
+![Short product tour: Today, Stats, and Settings in the iPhone PWA preview](docs/demo/habit-tracker-tour.gif)
 
 ---
 
@@ -109,7 +111,7 @@ These screenshots are captured from the running application in Chromium using th
 
 ### iPhone PWA preview
 
-The following views use Playwright's iPhone 15 Pro device profile, touch input, and standalone PWA display mode. Standalone mode is simulated in Chromium; these are not captures from a physical iPhone or iOS Safari.
+These are viewport-sized captures using Playwright's iPhone 15 Pro device profile, touch input, and standalone PWA display mode. The bottom navigation stays docked at the bottom of the simulated device screen. Standalone mode is simulated in Chromium; these are not captures from physical iPhone hardware or iOS Safari.
 
 ![Habit Tracker Today view in iPhone PWA mode](docs/screenshots/today-iphone-pwa.png)
 
@@ -235,6 +237,17 @@ Useful contribution areas include:
 - Bug fixes and performance improvements.
 
 Start with an issue labeled [good first issue](https://github.com/ashutoshchopde/habit-tracker/labels/good%20first%20issue), or use the structured [bug report](https://github.com/ashutoshchopde/habit-tracker/issues/new?template=bug_report.yml) and [feature request](https://github.com/ashutoshchopde/habit-tracker/issues/new?template=feature_request.yml) forms. Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+
+## Community
+
+Use **Discussions** for feature ideas, questions, and sharing how you use Habit Tracker. Use **Issues** for reproducible bugs and changes that need to be tracked.
+
+- [Start a feature-idea discussion](https://github.com/ashutoshchopde/habit-tracker/discussions/categories/ideas)
+- [Ask a question](https://github.com/ashutoshchopde/habit-tracker/discussions/categories/q-a)
+- [Report a bug](https://github.com/ashutoshchopde/habit-tracker/issues/new?template=bug_report.yml)
+- [Request a feature as a tracked issue](https://github.com/ashutoshchopde/habit-tracker/issues/new?template=feature_request.yml)
+
+Discussion templates for the **Ideas** and **Q&A** categories live in `.github/DISCUSSION_TEMPLATE/`. GitHub Discussions must first be enabled in the repository's **Settings → General → Features**.
 
 ## Roadmap
 
