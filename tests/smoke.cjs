@@ -161,6 +161,7 @@ async function main() {
     });
     await page.reload({ waitUntil: 'networkidle' });
     await page.locator('#tabs [data-view="settings"]').click();
+    // Register the dialog listener before clicking: confirm() blocks the click until handled.
     const restoreDialogPromise = page.waitForEvent('dialog');
     await page.locator('.grouped-row').filter({ hasText: 'Restore Auto-Backup' }).click();
     const restoreDialog = await restoreDialogPromise;
