@@ -175,6 +175,76 @@ async function main() {
     await autoRestoredHabit.waitFor();
     assert.equal(await autoRestoredHabit.getAttribute('aria-pressed'), 'true');
 
+    // Encrypted JSON export must contain ciphertext, then import with the password restores data.
+    await page.locator('#tabs [data-view="settings"]').click();
+    const exportDialogMessages = [];
+    const handleExportDialog = async dialog => {
+      exportDialogMessages.push(dialog.message());
+      if (exportDialogMessages.length === 1) await dialog.accept(); // Confirm encryption.
+      else if (exportDialogMessages.length === 2) await dialog.accept('habit-test-password');
+      else await dialog.dismiss();
+    };
+    page.on('dialog', handleExportDialog);
+    const encryptedDownloadPromise = page.waitForEvent('download');
+    await page.getByText('Export JSON', { exact: true }).click();
+    const encryptedDownload = await encryptedDownloadPromise;
+    page.off('dialog', handleExportDialog);
+    assert.equal(exportDialogMessages.length, 2, 'Expected encryption confirmation and password prompt');
+    assert.match(exportDialogMessages[0], /Encrypt this backup/);
+    assert.match(exportDialogMessages[1], /Enter a password/);
+    const encryptedPath = '/tmp/habit-tracker-e2e-encrypted.json';
+    await encryptedDownload.saveAs(encryptedPath);
+    const encryptedPayload = JSON.parse(require('node:fs').readFileSync(encryptedPath, 'utf8'));
+    assert.equal(encryptedPayload.encrypted, true);
+    assert.ok(encryptedPayload.salt && encryptedPayload.iv && encryptedPayload.data);
+    assert.equal(JSON.stringify(encryptedPayload).includes('Evening journaling'), false);
+
+    // Remove current data and restore the encrypted backup through the real import flow.
+    await page.evaluate(() => localStorage.clear());
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.locator('#tabs [data-view="settings"]').click();
+    const encryptedChooserPromise = page.waitForEvent('filechooser');
+    await page.getByText('Import', { exact: true }).click();
+    const encryptedChooser = await encryptedChooserPromise;
+    const importDialogMessages = [];
+    let resolveImportDialogs;
+    const importDialogsComplete = new Promise(resolve => { resolveImportDialogs = resolve; });
+    const handleImportDialog = async dialog => {
+      importDialogMessages.push(dialog.message());
+      if (/Encrypted backup\. Enter password/.test(dialog.message())) {
+        await dialog.accept('habit-test-password');
+      } else if (/Replace all current data/.test(dialog.message())) {
+        await dialog.accept();
+        resolveImportDialogs();
+      } else {
+        await dialog.dismiss();
+        throw new Error(`Unexpected import dialog: ${dialog.message()}`);
+      }
+    };
+    page.on('dialog', handleImportDialog);
+    await encryptedChooser.setFiles(encryptedPath);
+    await importDialogsComplete;
+    page.off('dialog', handleImportDialog);
+    assert.equal(importDialogMessages.length, 2, 'Expected password and replace confirmation prompts');
+    assert.match(importDialogMessages[0], /Encrypted backup\. Enter password/);
+    assert.match(importDialogMessages[1], /Replace all current data/);
+    await page.locator('#tabs [data-view="today"]').click();
+    await page.locator('#done-count-btn').click();
+    const encryptedRestoredHabit = page.getByRole('button', { name: 'Mark Evening journaling not done' });
+    await encryptedRestoredHabit.waitFor();
+    assert.equal(await encryptedRestoredHabit.getAttribute('aria-pressed'), 'true');
+
+    // CSV export includes completed habit history and safely quotes text fields.
+    await page.locator('#tabs [data-view="settings"]').click();
+    const csvDownloadPromise = page.waitForEvent('download');
+    await page.getByText('Export CSV', { exact: true }).click();
+    const csvDownload = await csvDownloadPromise;
+    const csvPath = '/tmp/habit-tracker-e2e.csv';
+    await csvDownload.saveAs(csvPath);
+    const csvText = require('node:fs').readFileSync(csvPath, 'utf8');
+    assert.ok(csvText.startsWith('Date,Habit,Status,Note,TimeOfDay\n'), 'CSV should start with the expected header and newline');
+    assert.match(csvText, /"Evening journaling","Done"/);
+
     assert.deepEqual(pageErrors, [], `Unexpected browser errors: ${pageErrors.join('; ')}`);
 
     // The app's built-in functional self-test should report no failures.
