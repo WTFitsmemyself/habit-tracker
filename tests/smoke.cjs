@@ -161,12 +161,14 @@ async function main() {
     });
     await page.reload({ waitUntil: 'networkidle' });
     await page.locator('#tabs [data-view="settings"]').click();
-    // Register the dialog listener before clicking: confirm() blocks the click until handled.
-    const restoreDialogPromise = page.waitForEvent('dialog');
+    // Accept the synchronous confirm inside the dialog handler so the click can finish.
+    const restoreDialogPromise = page.waitForEvent('dialog').then(async dialog => {
+      assert.match(dialog.message(), /Overwrite current data/);
+      await dialog.accept();
+      return dialog;
+    });
     await page.locator('.grouped-row').filter({ hasText: 'Restore Auto-Backup' }).click();
-    const restoreDialog = await restoreDialogPromise;
-    assert.match(restoreDialog.message(), /Overwrite current data/);
-    await restoreDialog.accept();
+    await restoreDialogPromise;
     await page.locator('#tabs [data-view="today"]').click();
     await page.locator('#done-count-btn').click();
     const autoRestoredHabit = page.getByRole('button', { name: 'Mark Evening journaling not done' });
