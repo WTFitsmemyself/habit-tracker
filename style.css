@@ -1,0 +1,26 @@
+/* Accent picker swatches */
+.accent-grid {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 4px 12px;
+}
+.accent-swatch {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 3px solid transparent;
+  cursor: pointer;
+  padding: 0;
+  min-width: 44px;
+}
+.accent-swatch.sel { border-color: var(--text); }
+.accent-custom {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+.accent-custom input {
+  flex: 1;
+}
