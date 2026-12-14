@@ -39,7 +39,7 @@ before(async () => {
   page = await browser.newPage();
   await page.addInitScript(() => { window.__HT_TEST__ = true; });
   await page.goto(origin, { waitUntil: 'networkidle' });
-  api = await page.evaluate(() => window.__HT_TEST_API__);
+  api = await page.evaluate(() => ({ constants: window.__HT_TEST_API__.constants }));
 });
 
 after(async () => {
