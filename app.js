@@ -370,6 +370,9 @@ function statusFor(c, e){
 }
 function pctFor(c, e){ if (e <= 0) return null; return Math.round(Math.min(100, (c / e) * 100)); }
 
+/* PURE: computeStreaks no longer mutates state.graceUsed. Each pass uses a
+   local Set — current-streak walks backward, best-streak walks forward,
+   and both independently decide which weeks have been forgiven. */
 function computeStreaks(h, today){
   if (h.paused) return { current: 0, best: 0 };
   const hDate = new Date(h.startDate + 'T00:00:00');
@@ -380,12 +383,15 @@ function computeStreaks(h, today){
     if (isScheduledOn(h, d) && getBit(loadMonth(h.id, d.getFullYear(), d.getMonth()), d.getDate() - 1) !== 1){
       d.setDate(d.getDate() - 1);
     }
+    const graceCur = new Set();
     while (d >= hDate){
       if (isScheduledOn(h, d)){
         if (getBit(loadMonth(h.id, d.getFullYear(), d.getMonth()), d.getDate() - 1) === 1){
           current++;
-        } else if (state.graceEnabled && !state.graceUsed[getWeekKey(d)]) {
-          state.graceUsed[getWeekKey(d)] = true;
+        } else if (state.graceEnabled){
+          const wk = getWeekKey(d);
+          if (!graceCur.has(wk)){ graceCur.add(wk); }
+          else { break; }
         } else {
           break;
         }
@@ -394,11 +400,16 @@ function computeStreaks(h, today){
     }
     let best = 0, run = 0;
     let s = new Date(hDate);
+    const graceBest = new Set();
     while (s <= today){
       if (isScheduledOn(h, s)){
         if (getBit(loadMonth(h.id, s.getFullYear(), s.getMonth()), s.getDate() - 1) === 1){
           run++; if (run > best) best = run;
-        } else if (!state.graceEnabled || state.graceUsed[getWeekKey(s)]){
+        } else if (state.graceEnabled){
+          const wk = getWeekKey(s);
+          if (graceBest.has(wk)){ run = 0; }
+          else { graceBest.add(wk); }
+        } else {
           run = 0;
         }
       }
@@ -482,6 +493,18 @@ function makeAvatar(h, small){
   const cls = 'habit-avatar' + (small ? ' sm' : '') + (h.icon ? ' has-icon' : '');
   const style = h.icon ? 'background:rgba(0,0,0,0.06)' : `background:${h.color}`;
   return el('div', { class: cls, style, 'aria-hidden': 'true' }, h.icon ? h.icon : avatarInitial(h.name));
+}
+/* Download helper: create URL, click, revoke 1s later. Delay is required —
+   some browsers haven't finished reading the blob when click() returns. */
+function downloadBlob(blob, filename){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /* ---------- milestones ---------- */
@@ -698,9 +721,7 @@ async function exportData(){
       state.lastBackupAt = Date.now(); saveMeta(); render();
     } catch (e) {}
   } else {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(file); a.download = file.name;
-    document.body.appendChild(a); a.click(); a.remove();
+    downloadBlob(file, file.name);
     state.lastBackupAt = Date.now(); saveMeta(); render();
   }
 }
@@ -757,11 +778,7 @@ function exportCSV(){
       }
     }
   }
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `habits-${formatLocalDate(new Date())}.csv`;
-  document.body.appendChild(a); a.click(); a.remove();
+  downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `habits-${formatLocalDate(new Date())}.csv`);
   showToast('CSV Exported ✓');
 }
 
@@ -831,11 +848,7 @@ function exportICS(h){
   const ics = lines.join('\r\n');
   const file = new File([new Blob([ics], { type: 'text/calendar' })], `${h.name.replace(/\s+/g, '_')}.ics`, { type: 'text/calendar' });
   if (navigator.share) navigator.share({ files: [file], title: 'Add Reminder' }).catch(() => {});
-  else {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(file); a.download = file.name;
-    document.body.appendChild(a); a.click(); a.remove();
-  }
+  else downloadBlob(file, file.name);
 }
 
 /* ---------- streak card with preview modal ---------- */
@@ -992,10 +1005,7 @@ function openStreakCardModal(h){
         await navigator.share({ files: [preparedFile], title: `${h.name} streak` });
       } catch (e) {}
     } else {
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(preparedFile);
-      a.download = 'streak.png';
-      document.body.appendChild(a); a.click(); a.remove();
+      downloadBlob(preparedFile, 'streak.png');
     }
   };
   c.appendChild(shareBtn);
@@ -1004,7 +1014,6 @@ function openStreakCardModal(h){
   prepareFile();
   showModal();
 }
-
 /* ---------- main render dispatcher ---------- */
 function render(){
   _monthCache = new Map();
@@ -1040,7 +1049,7 @@ function renderToday(view){
   }
 
   if (!active.length && !archived.length){
-    view.appendChild(renderHero(0, 0, true));
+    view.appendChild(renderHero());
     view.appendChild(el('div', { class: 'empty' }, 'Start your first habit:'));
     const grid = el('div', { class: 'template-grid' });
     for (const t of STARTER_TEMPLATES){
@@ -1059,7 +1068,7 @@ function renderToday(view){
   const schedToday = active.filter(h => isScheduledOn(h, today));
   const doneToday = schedToday.filter(h => getBit(loadMonth(h.id, y, m), today.getDate() - 1) === 1);
 
-  view.appendChild(renderHero(doneToday.length, schedToday.length, false));
+  view.appendChild(renderHero());
 
   const ring = renderTodayRing(active, today);
   ring.id = 'today-ring';
@@ -1134,7 +1143,10 @@ function renderToday(view){
   }
 }
 
-function renderHero(doneCount, totalCount, isEmpty){
+/* No params — the previous signature (doneCount, totalCount, isEmpty) was
+   vestigial. Layout B keeps the hero as greeting + date + quote only, no
+   status pill; the ring below shows X of Y. */
+function renderHero(){
   const h = new Date().getHours();
   const g = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
   const name = state.userName ? ', ' + state.userName : '';
@@ -1574,6 +1586,12 @@ function openHabitForm(habit){
     const rawDate = startInput.value;
     draft.startDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : formatLocalDate(new Date());
     if (draft.type === 'custom_week') draft.customTarget = Math.max(1, Math.min(7, parseInt(targetInput.value, 10) || 1));
+    /* Guard: specific_days with no days selected would be invisible (never
+       scheduled). Reject at save time with a hint. */
+    if (draft.type === 'specific_days' && (!draft.specificDays || draft.specificDays.length === 0)){
+      showToast('Pick at least one day');
+      return;
+    }
     if (isEdit) state.habits[state.habits.findIndex(x => x.id === draft.id)] = draft;
     else state.habits.push(draft);
     saveMeta(); hideModal(); render();
@@ -1603,9 +1621,42 @@ function openHabitForm(habit){
   c.appendChild(select);
 
   const targetInput = el('input', { type: 'number', min: '1', max: '7', value: draft.customTarget, style: 'margin-top:10px;display:none' });
-  select.onchange = () => { targetInput.style.display = select.value === 'custom_week' ? 'block' : 'none'; };
-  if (draft.type === 'custom_week') targetInput.style.display = 'block';
   c.appendChild(targetInput);
+
+  /* specific_days toggle row — appears only when type === 'specific_days' */
+  c.appendChild(el('label', { style: 'display:none' }, 'Days'));
+  const daysLabel = c.lastChild;
+  const daysWrap = el('div', { class: 'time-seg', style: 'display:none' });
+  const dayLabels = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+  const dayValues = [1, 2, 3, 4, 5, 6, 0];
+  const dayBtns = [];
+  for (let i = 0; i < 7; i++){
+    const val = dayValues[i];
+    const b = el('button', {
+      type: 'button',
+      class: (draft.specificDays || []).includes(val) ? 'sel' : ''
+    }, dayLabels[i]);
+    b._day = val;
+    b.onclick = () => {
+      let arr = draft.specificDays || [];
+      arr = arr.includes(val) ? arr.filter(d => d !== val) : [...arr, val];
+      draft.specificDays = arr;
+      dayBtns.forEach(btn => btn.classList.toggle('sel', arr.includes(btn._day)));
+    };
+    dayBtns.push(b);
+    daysWrap.appendChild(b);
+  }
+  c.appendChild(daysWrap);
+
+  function updateScheduleUI(){
+    const isCustom = select.value === 'custom_week';
+    const isSpecific = select.value === 'specific_days';
+    targetInput.style.display = isCustom ? 'block' : 'none';
+    daysWrap.style.display = isSpecific ? 'flex' : 'none';
+    daysLabel.style.display = isSpecific ? 'block' : 'none';
+  }
+  select.onchange = updateScheduleUI;
+  updateScheduleUI();
 
   c.appendChild(el('label', {}, 'Time of day'));
   const timeSeg = el('div', { class: 'time-seg' });
@@ -2010,17 +2061,25 @@ function openPackPicker(){
       const today = todayDate();
       let added = 0;
       for (const hDef of p.habits){
+        /* Honour pack-defined customTarget / specificDays if present;
+           fall back to the safe defaults otherwise. */
+        const ct = Number.isInteger(hDef.customTarget)
+          ? Math.max(1, Math.min(7, hDef.customTarget))
+          : 4;
+        const sd = Array.isArray(hDef.specificDays)
+          ? hDef.specificDays.filter(d => Number.isInteger(d) && d >= 0 && d <= 6).slice(0, 7)
+          : [1,2,3,4,5];
         const h = {
           name: hDef.name,
           icon: hDef.icon || '',
           color: hDef.color || COLORS[state.habits.length % COLORS.length],
           type: hDef.type || 'daily',
           timeOfDay: hDef.timeOfDay || 'anytime',
+          customTarget: ct,
+          specificDays: sd,
           id: newId(),
           order: state.habits.length,
           startDate: formatLocalDate(today),
-          customTarget: 4,
-          specificDays: [1,2,3,4,5],
           archived: false,
           paused: false
         };
@@ -2215,6 +2274,7 @@ function runSelfTest(){
     check('installState defined', typeof installState === 'function');
     check('computeBestDayOfWeek defined', typeof computeBestDayOfWeek === 'function');
     check('computeMostConsistent defined', typeof computeMostConsistent === 'function');
+    check('downloadBlob defined', typeof downloadBlob === 'function');
     check('state has weekStart', typeof state.weekStart === 'number');
     check('COLORS length', COLORS.length === 10);
     check('TYPES includes custom_week', TYPES.includes('custom_week'));
@@ -2238,6 +2298,11 @@ function runSelfTest(){
     check('validateTheme rejects bad hex', validateTheme({ name:'X', light:{ bg:'red' }, dark:{ bg:'#FFFFFF' } }) === null);
     check('validateTheme rejects url', validateTheme({ name:'X', light:{ bg:'url(evil)' }, dark:{ bg:'#FFFFFF' } }) === null);
     check('currentTimeSlot returns valid slot', ['morning','afternoon','evening'].includes(currentTimeSlot()));
+    check('computeStreaks is pure (does not mutate graceUsed)', (() => {
+      const snapshot = JSON.stringify(state.graceUsed);
+      try { computeStreaks({ id:'__test__', type:'daily', startDate:'2025-01-01', paused:false, customTarget:4, specificDays:[] }, todayDate()); } catch(e) {}
+      return JSON.stringify(state.graceUsed) === snapshot;
+    })());
   } catch (e) {
     results.push({ name: 'throw during test: ' + e.message, pass: false });
   }

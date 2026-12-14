@@ -24,7 +24,7 @@ A colorful, **offline-first** habit tracker that runs as a Progressive Web App (
 - **Custom themes** — Nord, Dracula, Catppuccin, Solarized, Gruvbox, GitHub built-in, plus import your own JSON.
 - **Install prompt** — Settings shows an "Install app" row using `beforeinstallprompt` on Chromium and an iOS Share → Add to Home Screen guide.
 - **Import / export** — JSON (with optional AES-GCM passphrase encryption), CSV, and .ics calendar files.
-- **100% private** — All data lives in `localStorage` on your device. **No network requests.**
+- **100% private** — All data lives in `localStorage` on your device. No network requests.
 
 ---
 
@@ -37,7 +37,7 @@ A colorful, **offline-first** habit tracker that runs as a Progressive Web App (
 
 ### Android (Chrome)
 1. Open the URL in **Chrome**.
-2. Tap **⋮ → Install app** (or use **Settings → Install app**).
+2. Tap the **⋮** menu, then **Install app** (or use **Settings → Install app**).
 3. Launch once to cache.
 
 After the first launch, the app works fully offline. GitHub is only needed for code updates.
@@ -47,7 +47,7 @@ After the first launch, the app works fully offline. GitHub is only needed for c
 ## 🛠 Tech
 
 - **Vanilla HTML / CSS / JavaScript** — no build step, no framework, no runtime dependencies.
-- **`localStorage`** — habits stored as base36 bitmasks (`ht:d:<id>:YYYY-MM`); notes at `ht:n:<id>:YYYY-MM-DD`; meta at `ht:meta:v1`; two auto-backup slots at `ht:autobackup_1/2`.
+- **localStorage** — habits stored as base36 bitmasks (`ht:d:<id>:YYYY-MM`); notes at `ht:n:<id>:YYYY-MM-DD`; meta at `ht:meta:v1`; two auto-backup slots at `ht:autobackup_1/2`.
 - **Service Worker** — cache-first for assets, network-first for navigation.
 - **Web App Manifest** — installable PWA with standalone display.
 - **WebCrypto** — AES-GCM encryption for JSON exports.
@@ -73,45 +73,43 @@ After the first launch, the app works fully offline. GitHub is only needed for c
 
 ## 🧑‍💻 Run locally
 
-No build step or dependencies. From the repo root:
+No build step or dependencies. From the repo root run `python3 -m http.server 4173`, then open `http://localhost:4173` in a browser. A local HTTP server is required because service workers need HTTP, not `file://`.
 
-```sh
-python3 -m http.server 4173
+---
 
-Open http://localhost:4173. A local HTTP server is required (service workers need HTTP, not file://).
+## 🚀 Deploy your own copy
 
-🚀 Deploy your own copy
-Fork or create a new public repo.
-
-Upload all files above to the repo root.
-
-Settings → Pages → Source: Deploy from a branch → Branch: main / root → Save.
-
-Wait ~1 minute. Your site is live at https://<username>.github.io/<repo>/.
+1. Fork or create a new public repo.
+2. Upload all files above to the repo root.
+3. Go to **Settings → Pages → Source: Deploy from a branch → Branch: `main` / root → Save**.
+4. Wait about a minute. Your site is live at `https://<username>.github.io/<repo>/`.
 
 Then:
+- Update the "Live" link at the top of this README.
+- Bump `CACHE` in `sw.js` and `APP_VERSION` in `app.js` every time you change assets.
 
-Update the "Live" link at the top of this README.
+---
 
-Bump CACHE in sw.js and APP_VERSION in app.js every time you change assets.
+## 💾 Backups
 
-💾 Backups
-Habit data lives only on your phone. Auto-backups rotate daily into localStorage, but they're erased along with the app data if you clear the site — so use Export regularly.
+Habit data lives **only on your phone**. Auto-backups rotate daily into `localStorage`, but they're erased along with the app data if you clear the site — so use Export regularly.
 
-Settings → Export JSON — saves a file. Optional passphrase (AES-GCM 256, PBKDF2 100k iterations).
+- **Settings → Export JSON** — saves a file. Optional passphrase (AES-GCM 256, PBKDF2 100k iterations).
+- **Settings → Export CSV** — for spreadsheets.
+- **Settings → Import** — restores any of the above (plain or encrypted).
+- **Settings → Restore Auto-Backup** — reverts to yesterday's snapshot.
 
-Settings → Export CSV — for spreadsheets.
+---
 
-Settings → Import — restores any of the above (plain or encrypted).
+## 🔒 Privacy
 
-Settings → Restore Auto-Backup — reverts to yesterday's snapshot.
+- **No network requests.** Zero `fetch()`, `XMLHttpRequest`, `WebSocket`, `EventSource`, or `sendBeacon` calls in `app.js`.
+- **CSP enforced.** `default-src 'self'` via meta tag; `connect-src 'self'` blocks accidental third-party traffic.
+- **Service worker** only intercepts same-origin GETs.
+- **No analytics, ads, or telemetry.**
 
-🔒 Privacy
-No network requests. Zero fetch(), XMLHttpRequest, WebSocket, EventSource, or sendBeacon calls in app.js.
+---
 
-CSP enforced. default-src 'self' via meta tag; connect-src 'self' blocks accidental third-party traffic.
+## 📄 License
 
-Service worker only intercepts same-origin GETs.
-
-No analytics, ads, or telemetry.
-
+MIT — do whatever you like with it.
