@@ -127,6 +127,12 @@ async function main() {
     // as an iPhone PWA preview rather than a physical-device capture.
     iphoneContext = await browser.newContext({
       ...devices['iPhone 15 Pro'],
+      // Override the descriptor's browser-content height so each capture
+      // uses the full iPhone 15 Pro screen area, not its shortened browser
+      // viewport. The device scale factor remains 3 for crisp PNG captures.
+      viewport: { width: 393, height: 852 },
+      screen: { width: 393, height: 852 },
+      deviceScaleFactor: 3,
       locale: 'en-US',
       timezoneId: 'Asia/Kolkata',
       colorScheme: 'light',
@@ -152,6 +158,11 @@ async function main() {
     });
 
     const iphonePage = await iphoneContext.newPage();
+    assert.deepEqual(
+      iphonePage.viewportSize(),
+      { width: 393, height: 852 },
+      'iPhone PWA screenshots must use the full 393 × 852 CSS-pixel viewport'
+    );
     const iphonePageErrors = [];
     iphonePage.on('pageerror', error => iphonePageErrors.push(error.message));
     await iphonePage.goto(origin, { waitUntil: 'networkidle' });
