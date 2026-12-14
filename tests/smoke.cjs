@@ -218,6 +218,113 @@ async function main() {
     assert.deepEqual(offlineErrors, [], `Unexpected offline browser errors: ${offlineErrors.join('; ')}`);
     await offlineContext.close();
 
+    // Check keyboard access, accessible labels, touch targets, and narrow-screen layouts.
+    // Keep this context keyboard-capable; responsive sizing is tested by viewport,
+    // while mobile touch emulation can interfere with keyboard activation in Chromium.
+    const uxContext = await browser.newContext({
+      viewport: { width: 320, height: 740 }
+    });
+    const uxPage = await uxContext.newPage();
+    const uxErrors = [];
+    uxPage.on('pageerror', error => uxErrors.push(error.message));
+    await uxPage.goto(origin, { waitUntil: 'networkidle' });
+    await uxPage.getByRole('heading', { name: 'Today' }).waitFor();
+
+    // Core page landmarks and persistent navigation controls have accessible names.
+    await uxPage.getByRole('banner').waitFor();
+    await uxPage.getByRole('main').waitFor();
+    await uxPage.getByRole('navigation').waitFor();
+    assert.equal(await uxPage.locator('#btnAdd').getAttribute('aria-label'), 'Add habit');
+    for (const [view, label] of [['today', 'Today'], ['stats', 'Stats'], ['settings', 'Settings']]) {
+      assert.equal(
+        await uxPage.locator(`#tabs [data-view="${view}"]`).getAttribute('aria-label'),
+        label
+      );
+    }
+
+    // Keyboard users can reach and activate the primary navigation.
+    await uxPage.keyboard.press('Tab');
+    assert.equal(await uxPage.evaluate(() => document.activeElement.id), 'btnAdd');
+    const focusStyle = await uxPage.locator('#btnAdd').evaluate(el => getComputedStyle(el).outlineWidth);
+    assert.equal(focusStyle, '3px');
+    await uxPage.locator('#tabs [data-view="today"]').focus();
+    await uxPage.keyboard.press('Tab');
+    assert.equal(
+      await uxPage.evaluate(() => document.activeElement.getAttribute('aria-label')),
+      'Stats'
+    );
+    await uxPage.keyboard.press('Enter');
+    await uxPage.getByRole('heading', { name: 'Stats' }).waitFor();
+
+    // Add a habit so its completion control can be included in touch-target checks.
+    await uxPage.locator('#tabs [data-view="today"]').click();
+    await uxPage.getByRole('button', { name: /Read 10 pages/ }).click();
+    const uxHabit = uxPage.locator('[data-habit-id]').filter({
+      has: uxPage.getByText('Read 10 pages', { exact: true })
+    });
+    await uxHabit.waitFor();
+
+    // Exercise Today, Stats, and Settings at phone, small-phone, and tablet widths.
+    const responsiveViews = [
+      ['today', 'Today'],
+      ['stats', 'Stats'],
+      ['settings', 'Settings']
+    ];
+    for (const [view, heading] of responsiveViews) {
+      await uxPage.locator(`#tabs [data-view="${view}"]`).click();
+      await uxPage.getByRole('heading', { name: heading }).waitFor();
+      for (const width of [320, 360, 390, 768]) {
+        await uxPage.setViewportSize({ width, height: 820 });
+        const layout = await uxPage.evaluate(() => ({
+          viewport: window.innerWidth,
+          document: document.documentElement.scrollWidth,
+          documentClient: document.documentElement.clientWidth,
+          content: document.getElementById('view').scrollWidth,
+          contentClient: document.getElementById('view').clientWidth
+        }));
+        assert.ok(
+          layout.document <= layout.documentClient + 1,
+          `${heading} view overflows the page at ${width}px: ${JSON.stringify(layout)}`
+        );
+        assert.ok(
+          layout.content <= layout.contentClient + 1,
+          `${heading} view overflows horizontally at ${width}px: ${JSON.stringify(layout)}`
+        );
+      }
+    }
+
+    // Primary mobile controls meet a 44px minimum target in the Today view.
+    await uxPage.locator('#tabs [data-view="today"]').click();
+    const touchTargets = await uxPage.locator('#btnAdd, #tabs .tab, .check').evaluateAll(elements =>
+      elements.map(el => {
+        const rect = el.getBoundingClientRect();
+        return {
+          selector: el.id || el.className || el.dataset.view,
+          width: rect.width,
+          height: rect.height
+        };
+      })
+    );
+    assert.ok(touchTargets.length >= 5, 'Expected Add, three navigation tabs, and habit completion controls');
+    for (const target of touchTargets) {
+      assert.ok(
+        target.width >= 44 && target.height >= 44,
+        `Touch target is smaller than 44px: ${JSON.stringify(target)}`
+      );
+    }
+
+    // A habit can also be completed with the keyboard, not only by pointer or touch.
+    const uxToggle = uxHabit.getByRole('button', { name: 'Mark Read 10 pages done' });
+    await uxToggle.focus();
+    await uxPage.keyboard.press('Space');
+    // Completed habits are collapsed under the "Done today" expander.
+    await uxPage.locator('#done-count-btn').click();
+    const uxCompletedToggle = uxPage.getByRole('button', { name: 'Mark Read 10 pages not done' });
+    await uxCompletedToggle.waitFor();
+    assert.equal(await uxCompletedToggle.getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(uxErrors, [], `Unexpected accessibility/responsive browser errors: ${uxErrors.join('; ')}`);
+    await uxContext.close();
+
     console.log('Browser smoke tests passed: first launch, habit creation + persistence, Stats, Settings, and built-in self-test.');
   } finally {
     if (browser) await browser.close();

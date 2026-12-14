@@ -1235,7 +1235,12 @@ function renderHabitRow(h, today, y, m){
     if (swiped){ e.stopPropagation(); swiped = false; return; }
     openCalendar(h.id);
   };
-  row.onkeydown = onKeyActivate(() => openCalendar(h.id));
+  row.onkeydown = (e) => {
+    // The row is keyboard-activatable, but nested controls must keep their own keys.
+    // In particular, Space on the completion button must toggle the habit, not open the calendar.
+    if (e.target !== row) return;
+    onKeyActivate(() => openCalendar(h.id))(e);
+  };
   return row;
 }
 
