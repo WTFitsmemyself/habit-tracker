@@ -93,6 +93,40 @@ async function main() {
     await page.getByText('Data & Backup', { exact: true }).waitFor();
     await page.getByText('Privacy', { exact: true }).waitFor();
 
+    // Export a real JSON backup, clear app data, then restore through the Import UI.
+    await page.locator('#tabs [data-view="today"]').click();
+    const habitToExport = page.locator('[data-habit-id]').filter({
+      has: page.getByText('Evening journaling', { exact: true })
+    });
+    await habitToExport.getByRole('button', { name: 'Mark Evening journaling done' }).click();
+
+    await page.locator('#tabs [data-view="settings"]').click();
+    page.once('dialog', dialog => dialog.dismiss()); // Choose an unencrypted backup.
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByText('Export JSON', { exact: true }).click();
+    const backupDownload = await downloadPromise;
+    const backupPath = '/tmp/habit-tracker-e2e-backup.json';
+    await backupDownload.saveAs(backupPath);
+
+    await page.evaluate(() => localStorage.clear());
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.locator('#tabs [data-view="settings"]').click();
+
+    const fileChooserPromise = page.waitForEvent('filechooser');
+    await page.getByText('Import', { exact: true }).click();
+    const fileChooser = await fileChooserPromise;
+    page.once('dialog', async dialog => {
+      assert.match(dialog.message(), /Replace all current data/);
+      await dialog.accept();
+    });
+    await fileChooser.setFiles(backupPath);
+
+    await page.locator('#tabs [data-view="today"]').click();
+    await page.locator('#done-count-btn').click();
+    const restoredHabit = page.getByRole('button', { name: 'Mark Evening journaling not done' });
+    await restoredHabit.waitFor();
+    assert.equal(await restoredHabit.getAttribute('aria-pressed'), 'true');
+
     assert.deepEqual(pageErrors, [], `Unexpected browser errors: ${pageErrors.join('; ')}`);
 
     // The app's built-in functional self-test should report no failures.
