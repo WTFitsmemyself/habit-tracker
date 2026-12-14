@@ -86,6 +86,10 @@ Do not add an image and describe it as an app screenshot unless it was captured 
 - Include a concise summary, motivation, and exact testing notes in the pull request.
 - Include screenshots or a short recording for visible UI changes when practical, using demo data only.
 
+## Where to discuss ideas
+
+Use GitHub Discussions for open-ended feature ideas, usage questions, and examples of how you use the app. Use GitHub Issues for reproducible bugs and implementation work that needs to be tracked. The Ideas and Q&A discussion forms are in `.github/DISCUSSION_TEMPLATE/`; the repository owner must enable Discussions and create matching categories before those forms appear.
+
 ## Good first contributions
 
 Focused browser tests, accessibility improvements, responsive-layout fixes, documentation, translations, and reproducible bug fixes are excellent starting points.
