@@ -55,6 +55,7 @@ jobs:
           cp docs/screenshots/*.png /tmp/habit-tracker-captured/
           git fetch origin "$GITHUB_HEAD_REF"
           git switch --detach FETCH_HEAD
+          mkdir -p docs/screenshots
           cp /tmp/habit-tracker-captured/*.png docs/screenshots/
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
