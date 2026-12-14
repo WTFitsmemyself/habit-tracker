@@ -2385,5 +2385,30 @@ function init(){
   }
   document.getElementById('btnRefresh').onclick = () => window.location.reload();
 }
+// Expose internal logic only when an automated test explicitly opts in.
+if (window.__HT_TEST__ === true) {
+  window.__HT_TEST_API__ = {
+    getState: () => state,
+    setState: next => { state = next; _monthCache = new Map(); },
+    resetMonthCache: () => { _monthCache = new Map(); },
+    constants: {
+      APP_VERSION, META_KEY, DATA_PREFIX, NOTE_PREFIX, AUTOBACKUP_1,
+      AUTOBACKUP_2, AUTOBACKUP_TIME, BACKUP_FAILED_FLAG,
+      COLORS, TYPES, SLOT_ORDER, STARTER_TEMPLATES
+    },
+    u8ToB64, b64ToU8, deriveKey, encryptData, decryptData,
+    sanitizeColor, migrateAccent, sanitizeName, newId, formatLocalDate,
+    daysInMonth, getBit, setBit, getWeekStart, getWeekKey,
+    loadMeta, sanitizeGraceUsed, migrateHabit, saveMeta, monthKey,
+    noteKey, loadMonth, saveMonth, resolveTheme, applyTheme, applyAccent,
+    isScheduledOn, expectedForMonth, expectedForWeek, completedInMonth,
+    countDoneInRange, statusFor, pctFor, computeStreaks,
+    sanitizeHabit, sanitizeImport, applyImport, csvCell, icsEscape,
+    icsFold, rruleFor, validateTheme, buildThemeStyle,
+    computeBestDayOfWeek, computeMostConsistent, autoBackup,
+    checkAutoBackup, restoreAutoBackup
+  };
+}
+
 document.addEventListener('DOMContentLoaded', init);
 })();
