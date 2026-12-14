@@ -1,0 +1,225 @@
+'use strict';
+
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright');
+const { spawn } = require('node:child_process');
+const net = require('node:net');
+
+let browser, page, api, server, origin;
+
+async function reservePort() {
+  const listener = net.createServer();
+  await new Promise((resolve, reject) => {
+    listener.once('error', reject);
+    listener.listen(0, '127.0.0.1', resolve);
+  });
+  const port = listener.address().port;
+  await new Promise(resolve => listener.close(resolve));
+  return port;
+}
+
+async function waitForServer(url) {
+  const until = Date.now() + 15000;
+  while (Date.now() < until) {
+    try { if ((await fetch(url)).ok) return; } catch (_) {}
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+  throw new Error('Local server did not start');
+}
+
+before(async () => {
+  const port = await reservePort();
+  origin = `http://127.0.0.1:${port}`;
+  server = spawn('python3', ['-m', 'http.server', String(port), '--bind', '127.0.0.1'], {
+    cwd: process.cwd(), stdio: 'ignore'
+  });
+  await waitForServer(origin);
+  browser = await chromium.launch({ headless: true });
+  page = await browser.newPage();
+  await page.addInitScript(() => { window.__HT_TEST__ = true; });
+  await page.goto(origin, { waitUntil: 'networkidle' });
+  api = await page.evaluate(() => ({ constants: window.__HT_TEST_API__.constants }));
+});
+
+after(async () => {
+  if (browser) await browser.close();
+  if (server) server.kill('SIGTERM');
+});
+
+const call = (name, ...args) => page.evaluate(({ name, args }) => {
+  const revive = value => value && typeof value === 'object' && value.__date
+    ? new Date(value.__date)
+    : value;
+  const fn = window.__HT_TEST_API__[name];
+  return fn(...args.map(revive));
+}, { name, args });
+
+const habit = (overrides = {}) => ({
+  id: 'test-habit', name: 'Read', type: 'daily', color: '#34C759',
+  icon: '📚', order: 0, archived: false, paused: false,
+  startDate: '2025-01-01', customTarget: 4, specificDays: [1,2,3,4,5],
+  timeOfDay: 'anytime', ...overrides
+});
+
+test('test hooks are opt-in and app constants are present', async () => {
+  assert.equal(await page.evaluate(() => window.__HT_TEST__), true);
+  assert.equal(api.constants.COLORS.length, 10);
+  assert.ok(api.constants.TYPES.includes('custom_week'));
+  assert.equal(api.constants.SLOT_ORDER.length, 4);
+});
+
+test('date, bitmask and identifier helpers', async () => {
+  assert.equal(await call('formatLocalDate', {__date:'2025-01-15T00:00:00'}), '2025-01-15');
+  assert.equal(await call('daysInMonth', 2024, 1), 29);
+  assert.equal(await call('daysInMonth', 2025, 1), 28);
+  assert.equal(await call('getBit', 8, 3), 1);
+  assert.equal(await call('getBit', 8, 2), 0);
+  assert.equal(await call('setBit', 0, 4, true), 16);
+  assert.equal(await call('setBit', 16, 4, false), 0);
+  const [a,b] = await page.evaluate(() => [window.__HT_TEST_API__.newId(),window.__HT_TEST_API__.newId()]);
+  assert.ok(a.length > 0);
+  assert.notEqual(a,b);
+});
+
+test('input sanitizers reject invalid values and normalize user input', async () => {
+  assert.equal(await call('sanitizeName', '  Ash\n  Dev  '), 'Ash Dev');
+  assert.equal(await call('sanitizeName', 42), '');
+  assert.equal(await call('sanitizeColor', 'red'), '#FF3B30');
+  assert.equal(await call('migrateAccent', '#007AFF'), '');
+  assert.equal(await call('migrateAccent', '#FF0000'), '#FF0000');
+  assert.equal(await call('sanitizeHabit', { name: '  ' }, 0), null);
+  const clean = await call('sanitizeHabit', habit({ name: '  Read\nDaily ', type: 'unknown', customTarget: 99 }), 2);
+  assert.equal(clean.name, 'Read Daily');
+  assert.equal(clean.type, 'daily');
+  assert.equal(clean.customTarget, 7);
+  assert.equal(clean.order, 0);
+});
+
+test('habit scheduling supports weekdays, weekends, selected days and pause/start dates', async () => {
+  const monday = {__date:'2025-01-06T00:00:00'}, saturday = {__date:'2025-01-04T00:00:00'};
+  assert.equal(await call('isScheduledOn', habit({type:'weekdays'}), monday), true);
+  assert.equal(await call('isScheduledOn', habit({type:'weekdays'}), saturday), false);
+  assert.equal(await call('isScheduledOn', habit({type:'weekend'}), saturday), true);
+  assert.equal(await call('isScheduledOn', habit({type:'specific_days',specificDays:[1]}), monday), true);
+  assert.equal(await call('isScheduledOn', habit({type:'specific_days',specificDays:[1]}), saturday), false);
+  assert.equal(await call('isScheduledOn', habit({paused:true}), monday), false);
+  assert.equal(await call('isScheduledOn', habit({startDate:'2025-01-07'}), monday), false);
+});
+
+test('weekly and monthly targets match schedule definitions', async () => {
+  const monday = new Date(2025,0,6);
+  for (const [type,expected] of [['daily',7],['weekdays',5],['weekend',2],['weekly',1],['biweekly',2],['triweekly',3],['custom_week',4]]) {
+    assert.equal(await call('expectedForWeek', habit({type}), monday), expected, type);
+  }
+  assert.equal(await call('expectedForWeek', habit({type:'specific_days',specificDays:[1,3]}), monday), 2);
+  assert.equal(await call('expectedForWeek', habit({paused:true}), monday), 0);
+  assert.equal(await call('expectedForMonth', habit({type:'daily'}), 2025, 0, {__date:'2025-01-10T00:00:00'}), 10);
+  assert.equal(await call('expectedForMonth', habit({type:'weekdays'}), 2025, 0, new Date(2025,0,10)), 8);
+});
+
+test('completion storage, cache invalidation and completion counts', async () => {
+  await page.evaluate(() => localStorage.clear());
+  await call('resetMonthCache');
+  await call('saveMonth', 'test-habit', 2025, 0, 5);
+  assert.equal(await call('loadMonth', 'test-habit', 2025, 0), 5);
+  assert.equal(await call('completedInMonth', habit({}), 2025, 0), 2);
+  assert.equal(await call('countDoneInRange', habit({}), {__date:'2025-01-01T00:00:00'}, {__date:'2025-01-03T00:00:00'}), 2);
+});
+
+test('progress status and percentages handle zero, thresholds and over-completion', async () => {
+  assert.equal(await call('statusFor', 0, 0), 'neutral');
+  assert.equal(await call('statusFor', 4, 5), 'green');
+  assert.equal(await call('statusFor', 3, 5), 'amber');
+  assert.equal(await call('statusFor', 1, 5), 'red');
+  assert.equal(await call('pctFor', 0, 0), null);
+  assert.equal(await call('pctFor', 6, 5), 100);
+});
+
+test('streak calculation reports current and best streaks', async () => {
+  await page.evaluate(() => localStorage.clear());
+  await call('resetMonthCache');
+  await call('saveMonth', 'streak-habit', 2025, 0, 7);
+  const result = await call('computeStreaks', habit({id:'streak-habit'}), {__date:'2025-01-03T00:00:00'});
+  assert.deepEqual(result, {current:3,best:3});
+  assert.deepEqual(await call('computeStreaks', habit({id:'streak-habit',paused:true}), new Date(2025,0,3)), {current:0,best:0});
+});
+
+test('JSON import validation filters unknown ids, invalid habits and malformed records', async () => {
+  const clean = await call('sanitizeImport', {
+    meta: { habits:[habit(),{name:' '},{...habit(),id:'bad id'}], theme:'dark', userName:'Ash' },
+    data: {'ht:d:test-habit:2025-01':'7','ht:d:unknown:2025-01':'3','bad':'x'},
+    notes: {'ht:n:test-habit:2025-01-01':'Note','ht:n:unknown:2025-01-01':'No'}
+  });
+  assert.equal(clean.meta.habits.length,2);
+  assert.notEqual(clean.meta.habits[1].id, 'bad id');
+  assert.equal(clean.meta.theme,'dark');
+  assert.equal(Object.keys(clean.data).length,1);
+  assert.equal(Object.keys(clean.notes).length,1);
+  assert.equal(await call('sanitizeImport', {meta:{}}), null);
+  await assert.rejects(() => call('sanitizeImport', {meta:{habits:Array.from({length:101},(_,i)=>habit({id:'h'+i}))}}), /Too many habits/);
+});
+
+test('CSV and calendar formatters escape spreadsheet formulas and special characters', async () => {
+  assert.equal(await call('csvCell', '=1+1'), '"\'=1+1"');
+  assert.equal(await call('csvCell', 'a"b'), '"a""b"');
+  assert.equal(await call('icsEscape', 'a,b;c\\d\ne'), 'a\\,b\\;c\\\\d\\ne');
+  const folded = await call('icsFold', 'x'.repeat(160));
+  assert.ok(folded.includes('\r\n '));
+  assert.ok(await call('rruleFor', habit({type:'weekdays'})).then(v => v.includes('BYDAY=MO,TU,WE,TH,FR')));
+  assert.ok(await call('rruleFor', habit({type:'specific_days',specificDays:[1,5]})).then(v => v.includes('BYDAY=MO,FR')));
+});
+
+test('theme validation rejects unsafe CSS and accepts valid theme palettes', async () => {
+  assert.equal(await call('validateTheme', null), null);
+  assert.equal(await call('validateTheme', {light:{bg:'#000000'},dark:{bg:'#FFFFFF'}}), null);
+  const valid = {name:'Test',light:{bg:'#000000'},dark:{bg:'#FFFFFF'}};
+  assert.deepEqual((await call('validateTheme', valid)).name, 'Test');
+  assert.equal(await call('validateTheme', {name:'Bad',light:{bg:'url(evil)'},dark:{bg:'#FFFFFF'}}), null);
+  const css = await call('buildThemeStyle', valid);
+  assert.ok(css.includes('[data-theme="light"]'));
+  assert.ok(css.includes('[data-theme="dark"]'));
+});
+
+test('AES-GCM encrypted backup round-trips and rejects wrong passwords', async () => {
+  const encrypted = await call('encryptData', 'private habit data', 'correct horse');
+  assert.equal(encrypted.encrypted, true);
+  assert.equal(await call('decryptData', encrypted, 'correct horse'), 'private habit data');
+  await assert.rejects(() => call('decryptData', encrypted, 'wrong password'));
+});
+
+test('local metadata persists and reloads sanitized values', async () => {
+  await page.evaluate(() => localStorage.clear());
+  await page.evaluate(() => window.__HT_TEST_API__.setState({
+    version:6,habits:[{...{}}],userName:'Ash',theme:'dark',weekStart:0,
+    lastBackupAt:null,accentColor:'#FF0000',graceEnabled:true,graceUsed:{'2025-1-1':true},
+    themePreset:'default',customTheme:null
+  }));
+  await call('saveMeta');
+  await call('setState', {version:6,habits:[],userName:'',theme:'system',weekStart:1,lastBackupAt:null,accentColor:'',graceEnabled:false,graceUsed:{},themePreset:'default',customTheme:null});
+  await call('loadMeta');
+  const state = await page.evaluate(() => window.__HT_TEST_API__.getState());
+  assert.equal(state.theme,'dark');
+  assert.equal(state.weekStart,0);
+  assert.equal(state.accentColor,'#FF0000');
+  assert.equal(state.graceEnabled,true);
+});
+
+test('rotating auto-backups retain previous snapshot', async () => {
+  await page.evaluate(() => localStorage.clear());
+  await page.evaluate(() => window.__HT_TEST_API__.setState({
+    version:6,habits:[],userName:'',theme:'system',weekStart:1,lastBackupAt:null,accentColor:'',
+    graceEnabled:false,graceUsed:{},themePreset:'default',customTheme:null
+  }));
+  await call('autoBackup');
+  const first = await page.evaluate(() => localStorage.getItem(window.__HT_TEST_API__.constants.AUTOBACKUP_1));
+  assert.ok(first);
+  await page.evaluate(() => localStorage.setItem(window.__HT_TEST_API__.constants.AUTOBACKUP_1, 'newer-snapshot'));
+  await call('autoBackup');
+  const [slot1,slot2] = await page.evaluate(() => {
+    const c=window.__HT_TEST_API__.constants;
+    return [localStorage.getItem(c.AUTOBACKUP_1),localStorage.getItem(c.AUTOBACKUP_2)];
+  });
+  assert.notEqual(slot1, null);
+  assert.equal(slot2, 'newer-snapshot');
+});

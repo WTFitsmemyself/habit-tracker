@@ -15,7 +15,7 @@ jobs:
         with:
           node-version: '20'
       - name: Syntax check
-        run: node --check app.js && node --check theme.js && node --check sw.js
+        run: node --check app.js && node --check theme.js && node --check sw.js && node --check tests/unit.cjs
       - name: Undefined reference check
         run: npx --yes eslint@8 app.js theme.js sw.js
       - name: Verify critical functions exist
