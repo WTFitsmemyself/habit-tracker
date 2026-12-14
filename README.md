@@ -7,7 +7,7 @@ A colorful, **offline-first** habit tracker that runs as a Progressive Web App (
 ![PWA](https://img.shields.io/badge/PWA-installable-blue)
 ![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)
 
-**Live:** https://your-username.github.io/habit-tracker/
+**Live:** https://ashutoshchopde.github.io/habit-tracker/
 
 ---
 
@@ -112,4 +112,4 @@ Habit data lives **only on your phone**. Auto-backups rotate daily into `localSt
 
 ## 📄 License
 
-MIT — do whatever you like with it.
+MIT
