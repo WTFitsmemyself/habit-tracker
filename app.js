@@ -1631,22 +1631,34 @@ function openHabitForm(habit){
   /* specific_days toggle row — appears only when type === 'specific_days' */
   c.appendChild(el('label', { style: 'display:none' }, 'Days'));
   const daysLabel = c.lastChild;
-  const daysWrap = el('div', { class: 'time-seg', style: 'display:none' });
+  const daysWrap = el('div', {
+    class: 'time-seg day-seg',
+    role: 'group',
+    'aria-label': 'Days of week',
+    style: 'display:none'
+  });
   const dayLabels = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
   const dayValues = [1, 2, 3, 4, 5, 6, 0];
   const dayBtns = [];
   for (let i = 0; i < 7; i++){
     const val = dayValues[i];
+    const selected = (draft.specificDays || []).includes(val);
     const b = el('button', {
       type: 'button',
-      class: (draft.specificDays || []).includes(val) ? 'sel' : ''
+      class: selected ? 'sel' : '',
+      'aria-pressed': selected ? 'true' : 'false',
+      'aria-label': ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][val]
     }, dayLabels[i]);
     b._day = val;
     b.onclick = () => {
       let arr = draft.specificDays || [];
       arr = arr.includes(val) ? arr.filter(d => d !== val) : [...arr, val];
       draft.specificDays = arr;
-      dayBtns.forEach(btn => btn.classList.toggle('sel', arr.includes(btn._day)));
+      dayBtns.forEach(btn => {
+        const isSelected = arr.includes(btn._day);
+        btn.classList.toggle('sel', isSelected);
+        btn.setAttribute('aria-pressed', String(isSelected));
+      });
     };
     dayBtns.push(b);
     daysWrap.appendChild(b);
@@ -1664,18 +1676,37 @@ function openHabitForm(habit){
   updateScheduleUI();
 
   c.appendChild(el('label', {}, 'Time of day'));
-  const timeSeg = el('div', { class: 'time-seg' });
+  const timeSeg = el('div', {
+    class: 'time-seg',
+    id: 'time-of-day-segment',
+    role: 'group',
+    'aria-label': 'Time of day'
+  });
   const timeLabels = { morning:'AM', afternoon:'PM', evening:'Eve', anytime:'Any' };
+  const timeNames = {
+    morning:'Morning (AM)',
+    afternoon:'Afternoon (PM)',
+    evening:'Evening',
+    anytime:'Any time'
+  };
   const timeBtns = [];
   for (const t of SLOT_ORDER){
+    const selected = (draft.timeOfDay || 'anytime') === t;
     const b = el('button', {
       type: 'button',
-      class: (draft.timeOfDay || 'anytime') === t ? 'sel' : ''
+      class: selected ? 'sel' : '',
+      'aria-label': timeNames[t],
+      'aria-pressed': selected ? 'true' : 'false',
+      title: timeNames[t]
     }, timeLabels[t]);
     b._slot = t;
     b.onclick = () => {
       draft.timeOfDay = t;
-      timeBtns.forEach(btn => btn.classList.toggle('sel', btn._slot === t));
+      timeBtns.forEach(btn => {
+        const isSelected = btn._slot === t;
+        btn.classList.toggle('sel', isSelected);
+        btn.setAttribute('aria-pressed', String(isSelected));
+      });
     };
     timeBtns.push(b);
     timeSeg.appendChild(b);

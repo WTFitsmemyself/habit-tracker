@@ -548,7 +548,76 @@ async function main() {
     assert.deepEqual(uxErrors, [], `Unexpected accessibility/responsive browser errors: ${uxErrors.join('; ')}`);
     await uxContext.close();
 
-    console.log('Browser smoke tests passed: first launch, habit creation + persistence, Stats, Settings, and built-in self-test.');
+    // The four time-of-day choices must be visible, tappable, and persist
+    // correctly from both the Add and Edit Habit flows on a mobile viewport.
+    const timeContext = await browser.newContext({
+      viewport: { width: 393, height: 852 },
+      screen: { width: 393, height: 852 },
+      deviceScaleFactor: 3,
+      isMobile: true,
+      hasTouch: true
+    });
+    const timePage = await timeContext.newPage();
+    const timeErrors = [];
+    timePage.on('pageerror', error => timeErrors.push(error.message));
+    await timePage.goto(origin, { waitUntil: 'networkidle' });
+    await timePage.getByRole('heading', { name: 'Today' }).waitFor();
+    await timePage.getByRole('button', { name: 'Add habit' }).tap();
+    await timePage.getByPlaceholder('e.g. Read').fill('Time control QA');
+
+    const timeGroup = timePage.getByRole('group', { name: 'Time of day' });
+    const timeOptions = [
+      ['Morning (AM)', 'morning'],
+      ['Afternoon (PM)', 'afternoon'],
+      ['Evening', 'evening'],
+      ['Any time', 'anytime']
+    ];
+    for (const [label, value] of timeOptions) {
+      const option = timeGroup.getByRole('button', { name: label });
+      const size = await option.evaluate(button => {
+        const rect = button.getBoundingClientRect();
+        return { width: rect.width, height: rect.height };
+      });
+      assert.ok(
+        size.width >= 44 && size.height >= 44,
+        `Time-of-day option ${label} is too small to tap: ${JSON.stringify(size)}`
+      );
+      await option.tap();
+      assert.equal(await option.getAttribute('aria-pressed'), 'true', `${label} should become selected`);
+      for (const [otherLabel] of timeOptions.filter(([otherLabel]) => otherLabel !== label)) {
+        assert.equal(
+          await timeGroup.getByRole('button', { name: otherLabel }).getAttribute('aria-pressed'),
+          'false',
+          `Selecting ${label} should deselect ${otherLabel}`
+        );
+      }
+    }
+
+    await timePage.locator('#modal-content').getByRole('button', { name: 'Save' }).tap();
+    const storedTime = async () => timePage.evaluate(() => {
+      const meta = JSON.parse(localStorage.getItem('ht:meta:v1') || '{}');
+      return meta.habits.find(habit => habit.name === 'Time control QA')?.timeOfDay;
+    });
+    assert.equal(await storedTime(), 'anytime', 'Add Habit should persist the selected time of day');
+
+    // The Anytime habit is visible on Today and can be edited from its detail sheet.
+    await timePage.getByRole('button', { name: 'Open Time control QA' }).tap();
+    await timePage.locator('#modal-content').getByRole('button', { name: 'Edit' }).tap();
+    const editTimeGroup = timePage.getByRole('group', { name: 'Time of day' });
+    assert.equal(
+      await editTimeGroup.getByRole('button', { name: 'Any time' }).getAttribute('aria-pressed'),
+      'true',
+      'Edit Habit should restore the saved selection'
+    );
+    await editTimeGroup.getByRole('button', { name: 'Evening' }).tap();
+    await timePage.locator('#modal-content').getByRole('button', { name: 'Save' }).tap();
+    assert.equal(await storedTime(), 'evening', 'Edit Habit should persist a changed time of day');
+    await timePage.reload({ waitUntil: 'networkidle' });
+    assert.equal(await storedTime(), 'evening', 'Edited time of day should survive a reload');
+    assert.deepEqual(timeErrors, [], `Unexpected time-of-day browser errors: ${timeErrors.join('; ')}`);
+    await timeContext.close();
+
+    console.log('Browser smoke tests passed: first launch, habit creation + persistence, Stats, Settings, and built-in self-test plus mobile time-of-day selection.');
   } finally {
     if (browser) await browser.close();
     server.kill('SIGTERM');
