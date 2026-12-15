@@ -408,8 +408,25 @@ async function main() {
     assert.match(report, /✓ render defined/);
     assert.doesNotMatch(report, /✗/);
 
-    // A fresh browser context verifies the service worker caches the app shell and serves it offline.
+    // Seed Cache Storage before the app's service worker installs. Cache Storage
+    // is shared by same-origin apps, so activation must preserve unrelated caches.
     const offlineContext = await browser.newContext();
+    const seedPage = await offlineContext.newPage();
+    const seedRoot = url => url.href === `${origin}/`;
+    await seedPage.route(seedRoot, route => route.fulfill({
+      status: 200,
+      contentType: 'text/html',
+      body: '<!doctype html><html><head><title>Cache seed</title></head><body></body></html>'
+    }));
+    await seedPage.goto(origin, { waitUntil: 'load' });
+    await seedPage.evaluate(async () => {
+      await caches.open('habit-tracker-v15');
+      await caches.open('unrelated-app-v1');
+    });
+    await seedPage.unroute(seedRoot);
+
+    // A fresh browser context verifies the service worker caches the app shell,
+    // removes its own previous cache, preserves other apps' caches, and serves offline.
     const offlinePage = await offlineContext.newPage();
     const offlineErrors = [];
     offlinePage.on('pageerror', error => offlineErrors.push(error.message));
@@ -423,13 +440,16 @@ async function main() {
       }
       if (!navigator.serviceWorker.controller) throw new Error('Service worker did not take control');
       const cacheNames = await caches.keys();
-      if (!cacheNames.includes('habit-tracker-v15')) {
-        throw new Error(`Expected the updated habit-tracker-v15 cache, found: ${cacheNames.join(', ')}`);
+      if (!cacheNames.includes('habit-tracker-v16')) {
+        throw new Error(`Expected the updated habit-tracker-v16 cache, found: ${cacheNames.join(', ')}`);
       }
-      if (cacheNames.includes('habit-tracker-v14')) {
-        throw new Error('The previous v14 cache should be removed when v15 activates');
+      if (cacheNames.includes('habit-tracker-v15')) {
+        throw new Error('The previous v15 cache should be removed when v16 activates');
       }
-      const cache = await caches.open('habit-tracker-v15');
+      if (!cacheNames.includes('unrelated-app-v1')) {
+        throw new Error('Service-worker activation must preserve unrelated same-origin caches');
+      }
+      const cache = await caches.open('habit-tracker-v16');
       for (const asset of ['./index.html', './styles.css', './app.js', './manifest.json']) {
         if (!await cache.match(asset)) throw new Error(`Expected app-shell asset missing from cache: ${asset}`);
       }
