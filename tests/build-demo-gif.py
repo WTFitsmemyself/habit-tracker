@@ -7,9 +7,13 @@ from PIL import Image, ImageOps
 ROOT = Path(__file__).resolve().parents[1]
 SCREENSHOTS = ROOT / "docs" / "screenshots"
 OUTPUT = ROOT / "docs" / "demo" / "habit-tracker-tour.gif"
-SIZE = (390, 844)
-HOLD_MS = 950
-TRANSITION_MS = 90
+# Match the full iPhone 15 Pro logical screen viewport. The Playwright
+# captures are 3x retina PNGs (1179 × 2556); the GIF is downsampled to CSS pixels.
+SIZE = (393, 852)
+EXPECTED_ASPECT_RATIO = SIZE[0] / SIZE[1]
+ASPECT_RATIO_TOLERANCE = 0.002
+HOLD_MS = 1100
+TRANSITION_MS = 100
 TRANSITION_STEPS = 3
 
 
@@ -18,12 +22,18 @@ def load_screen(name: str) -> Image.Image:
     if not path.is_file():
         raise FileNotFoundError(f"Missing screenshot: {path}")
     with Image.open(path) as source:
-        return ImageOps.fit(
-            source.convert("RGB"),
-            SIZE,
-            method=Image.Resampling.LANCZOS,
-            centering=(0.5, 0.5),
-        )
+        width, height = source.size
+        actual_ratio = width / height
+        if abs(actual_ratio - EXPECTED_ASPECT_RATIO) > ASPECT_RATIO_TOLERANCE:
+            raise ValueError(
+                f"{name} has dimensions {width} × {height} (aspect ratio "
+                f"{actual_ratio:.4f}); expected an uncropped iPhone screen "
+                f"with aspect ratio {EXPECTED_ASPECT_RATIO:.4f}. "
+                "Refusing to crop content into the GIF."
+            )
+        # Resize only after validating the aspect ratio. Unlike ImageOps.fit,
+        # this cannot crop labels, margins, or any part of the app screen.
+        return source.convert("RGB").resize(SIZE, Image.Resampling.LANCZOS)
 
 
 def main() -> None:
