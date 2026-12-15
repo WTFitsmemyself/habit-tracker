@@ -10,6 +10,8 @@ This checklist separates repository changes from GitHub settings and release act
 - [x] Release notes are prepared in [`docs/releases/v6.0.0.md`](releases/v6.0.0.md).
 - [x] Changelog includes the v6.0.0 feature summary.
 - [x] Security documentation distinguishes local habit storage from the service worker's same-origin resource requests.
+- [x] The repository About description already matches the recommended launch wording.
+- [x] GitHub Discussions are enabled.
 - [ ] Merge the launch-preparation pull request after review.
 - [ ] Confirm the pull request's checks pass and the post-merge workflow on `main` succeeds.
 - [ ] Open the live app on desktop and mobile; verify Today, Stats, Settings, add/edit habit, completion, import/export, and offline app-shell fallback.
@@ -17,9 +19,7 @@ This checklist separates repository changes from GitHub settings and release act
 
 ## GitHub repository presentation
 
-Update the repository's **About** details:
-
-**Suggested description**
+The current repository description is already correct:
 
 > Privacy-first, offline-capable habit tracker. Your habit data stays on your device. No accounts, cloud sync, or third-party tracking. Built with vanilla JavaScript.
 
@@ -43,7 +43,7 @@ The release notes are prepared but the tag and GitHub Release have not been publ
 
 ## Community readiness (recommended before announcing widely)
 
-- [ ] Enable **Discussions** in repository Settings → General → Features.
+- [x] Enable **Discussions** in repository Settings → General → Features.
 - [ ] Create the **Ideas** and **Q&A** categories to match the existing discussion templates.
 - [ ] Publish a short Welcome discussion explaining the app's privacy model, how to try it, and how to contribute.
 - [ ] Keep the first public issue backlog small and actionable; label suitable starter tasks `good first issue`.
