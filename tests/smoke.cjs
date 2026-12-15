@@ -423,11 +423,13 @@ async function main() {
       }
       if (!navigator.serviceWorker.controller) throw new Error('Service worker did not take control');
       const cacheNames = await caches.keys();
-      if (!cacheNames.some(name => name.startsWith('habit-tracker-'))) {
-        throw new Error('Habit Tracker service worker cache was not created');
+      if (!cacheNames.includes('habit-tracker-v15')) {
+        throw new Error(`Expected the updated habit-tracker-v15 cache, found: ${cacheNames.join(', ')}`);
       }
-      const cacheName = cacheNames.find(name => name.startsWith('habit-tracker-'));
-      const cache = await caches.open(cacheName);
+      if (cacheNames.includes('habit-tracker-v14')) {
+        throw new Error('The previous v14 cache should be removed when v15 activates');
+      }
+      const cache = await caches.open('habit-tracker-v15');
       for (const asset of ['./index.html', './styles.css', './app.js', './manifest.json']) {
         if (!await cache.match(asset)) throw new Error(`Expected app-shell asset missing from cache: ${asset}`);
       }
