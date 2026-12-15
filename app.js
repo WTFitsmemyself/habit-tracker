@@ -2408,15 +2408,50 @@ function init(){
   render();
 
   if ('serviceWorker' in navigator){
-    navigator.serviceWorker.register('./sw.js').then(reg => {
-      reg.addEventListener('updatefound', () => {
-        const w = reg.installing;
-        w.addEventListener('statechange', () => {
-          if (w.state === 'installed' && navigator.serviceWorker.controller){
-            document.getElementById('update-banner').classList.remove('hidden');
-          }
+    const updateBanner = document.getElementById('update-banner');
+    const updateText = document.getElementById('update-text');
+    let wasControlled = !!navigator.serviceWorker.controller;
+    let updateCheckInProgress = false;
+
+    const showUpdateAvailable = () => {
+      updateText.textContent = 'A new version is ready. Refresh to update.';
+      updateBanner.classList.remove('hidden');
+    };
+
+    // skipWaiting() activates the new worker immediately. Keep the page's
+    // existing JavaScript running until the user taps Refresh, then reload
+    // against the new worker and its freshly precached app shell.
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (wasControlled) showUpdateAvailable();
+      else wasControlled = true;
+    });
+
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(reg => {
+      const watchInstallingWorker = () => {
+        const worker = reg.installing;
+        if (!worker) return;
+        worker.addEventListener('statechange', () => {
+          if (worker.state === 'installed' && wasControlled) showUpdateAvailable();
         });
-      });
+      };
+
+      reg.addEventListener('updatefound', watchInstallingWorker);
+      watchInstallingWorker();
+
+      // Ask the browser to revalidate sw.js immediately and whenever an
+      // installed PWA is brought back to the foreground. This avoids waiting
+      // for the browser's periodic service-worker update check.
+      const checkForUpdates = () => {
+        if (document.visibilityState !== 'visible' || updateCheckInProgress) return;
+        updateCheckInProgress = true;
+        reg.update()
+          .catch(err => console.warn('SW update check failed', err))
+          .finally(() => { updateCheckInProgress = false; });
+      };
+
+      checkForUpdates();
+      document.addEventListener('visibilitychange', checkForUpdates);
+      window.addEventListener('pageshow', checkForUpdates);
     }).catch(err => console.warn('SW failed', err));
   }
   document.getElementById('btnRefresh').onclick = () => window.location.reload();
